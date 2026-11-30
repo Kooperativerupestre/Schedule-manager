@@ -65,6 +65,7 @@ Unit owners manage unit memberships but cannot grant or revoke ownership. Member
 
 - Datetimes exchanged or constructed by application code must be timezone-aware and represented in UTC. Reject naive datetimes and normalize aware values to UTC; persist instants with PostgreSQL `TIMESTAMPTZ` (or `TSTZRANGE` for appointment periods).
 - Appointment overlap, range retrieval, cancellation, and concurrency guarantees are documented in [APPOINTMENTS](APPOINTMENTS.md).
+- Shared weekly recurrence models and their fixed anchor constants live in `schedule_manager.core.weekly_recurrence`; workstation availability rules are documented in [WORKSTATION_AVAILABILITY](WORKSTATION_AVAILABILITY.md).
 
 ## Dependencies and validation
 

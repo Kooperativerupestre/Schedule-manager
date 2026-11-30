@@ -1,0 +1,17 @@
+# Workstation availability
+
+Each workstation can have multiple weekly availability intervals. Every interval belongs to one workstation and is persisted in the `workstation_availabilities` table with its own ID and a PostgreSQL `TSTZRANGE`.
+
+## Weekly recurrence representation
+
+The reusable `WeeklyTimeRange` model, `Weekday` enum, and anchor constants live in `schedule_manager.core.weekly_recurrence`, outside the workstation domain so other domains can use the same representation. API inputs contain a weekday and timezone-neutral start/end times; those times are interpreted as UTC when converted to persisted instants.
+
+To represent recurrence with a range, all weekly intervals use the first ISO week of 2000 as a fixed anchor: Monday, January 3 through Sunday, January 9. Each interval is half-open (`[start, end)`), so adjacent intervals do not overlap. Intervals that cross midnight are currently rejected; supporting overnight recurring intervals requires deciding how to represent them and is intentionally deferred.
+
+## Rules and concurrency
+
+Only a unit owner may change availability intervals for workstations in that unit. The API currently exposes creation only. The database enforces non-overlap for each workstation with a GiST exclusion constraint over `workstation_id` and the range. Overlapping intervals for different workstations are allowed. The exclusion constraint is authoritative under concurrent writes; rejected overlaps return HTTP 409. Deleting a workstation cascades to its availability intervals.
+
+## HTTP API
+
+`POST /workstations/{workstation_id}/availability` accepts `weekday`, `start_time`, and `end_time`, and returns the created interval including its ID. The authenticated user must own the workstation's unit.

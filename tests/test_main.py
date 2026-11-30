@@ -10,6 +10,9 @@ from schedule_manager.unit.memberships.errors import (
     UnitMembershipNotFoundError,
 )
 from schedule_manager.user.errors import UserForbiddenError
+from schedule_manager.workstation.availability.errors import (
+    WorkstationAvailabilityConflictError,
+)
 
 client = TestClient(app)
 
@@ -33,6 +36,10 @@ def test_health_check_endpoint():
         (UserForbiddenError("Access denied."), 403),
         (MembershipNotFoundError("Membership not found."), 404),
         (UnitMembershipNotFoundError("Unit membership not found."), 404),
+        (
+            WorkstationAvailabilityConflictError("Availability overlaps."),
+            409,
+        ),
     ],
 )
 def test_domain_errors_use_global_exception_handlers(

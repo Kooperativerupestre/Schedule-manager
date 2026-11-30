@@ -14,6 +14,9 @@ from schedule_manager.user.router import router as user_router
 from schedule_manager.workstation.appointments.router import (
     router as appointments_router,
 )
+from schedule_manager.workstation.availability.router import (
+    router as workstation_availability_router,
+)
 from schedule_manager.workstation.router import router as workstation_router
 from schedule_manager.workstation.workers.router import (
     router as workers_router,
@@ -31,6 +34,7 @@ app.include_router(unit_memberships_router)
 app.include_router(workstation_router)
 app.include_router(workers_router)
 app.include_router(appointments_router)
+app.include_router(workstation_availability_router)
 
 
 @app.get("/")
