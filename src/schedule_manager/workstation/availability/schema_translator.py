@@ -1,7 +1,7 @@
-from datetime import UTC
+from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy.dialects.postgresql import Range
+from sqlalchemy.dialects.postgresql import Range as PostgresRange
 
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.workstation.availability.model import WorkstationAvailability
@@ -12,14 +12,18 @@ from schedule_manager.workstation.availability.schemas import (
 
 class WorkstationAvailabilitySchemaTranslator:
     @staticmethod
+    def to_period(weekly_range: WeeklyTimeRange) -> PostgresRange[datetime]:
+        start, end = weekly_range.to_utc_interval()
+        return PostgresRange(start, end, bounds="[)")
+
+    @staticmethod
     def to_model(
         workstation_id: UUID,
         weekly_range: WeeklyTimeRange,
     ) -> WorkstationAvailability:
-        start, end = weekly_range.to_utc_interval()
         return WorkstationAvailability(
             workstation_id=workstation_id,
-            period=Range(start, end, bounds="[)"),
+            period=WorkstationAvailabilitySchemaTranslator.to_period(weekly_range),
         )
 
     @staticmethod

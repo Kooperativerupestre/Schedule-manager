@@ -10,8 +10,12 @@ To represent recurrence with a range, all weekly intervals use the first ISO wee
 
 ## Rules and concurrency
 
-Only a unit owner may change availability intervals for workstations in that unit. The API currently exposes creation only. The database enforces non-overlap for each workstation with a GiST exclusion constraint over `workstation_id` and the range. Overlapping intervals for different workstations are allowed. The exclusion constraint is authoritative under concurrent writes; rejected overlaps return HTTP 409. Deleting a workstation cascades to its availability intervals.
+Only a unit owner may create, update, or delete availability intervals for workstations in that unit. Any unit member may list or inspect them. The database enforces non-overlap for each workstation with a GiST exclusion constraint over `workstation_id` and the range. Overlapping intervals for different workstations are allowed. The exclusion constraint is authoritative under concurrent writes; rejected overlaps return HTTP 409. Deleting a workstation cascades to its availability intervals.
 
 ## HTTP API
 
-`POST /workstations/{workstation_id}/availability` accepts `weekday`, `start_time`, and `end_time`, and returns the created interval including its ID. The authenticated user must own the workstation's unit.
+- `POST /workstations/{workstation_id}/availability` accepts `weekday`, `start_time`, and `end_time`, and returns the created interval including its ID.
+- `GET /workstations/{workstation_id}/availability` lists the workstation's intervals; `GET /workstations/{workstation_id}/availability/{availability_id}` retrieves one.
+- `PUT /workstations/{workstation_id}/availability/{availability_id}` replaces an interval's weekday and times; `DELETE` on the same path removes it.
+
+The authenticated user must be a unit member to read availability and a unit owner to create, replace, or delete it.
