@@ -10,6 +10,9 @@ from schedule_manager.workstation.appointments.model import (
     Appointment,
     AppointmentStatus,
 )
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
+)
 
 
 class AppointmentRepository:
@@ -59,20 +62,25 @@ class AppointmentRepository:
     async def create(
         session: AsyncSession,
         appointment: Appointment,
-    ) -> bool:
+    ) -> AppointmentCreateResult:
+        """Insert an appointment and classify database-validated outcomes.
+
+        The composite worker/workstation foreign key makes a separate worker
+        lookup unnecessary and avoids a race between checking and inserting.
+        """
         try:
             async with session.begin_nested():
                 session.add(appointment)
                 await session.flush()
         except IntegrityError as error:
             diagnostic = getattr(error.orig, "diag", None)
-            if (
-                getattr(diagnostic, "constraint_name", None)
-                == "no_overlapping_appointments"
-            ):
-                return False
+            constraint_name = getattr(diagnostic, "constraint_name", None)
+            if constraint_name == "no_overlapping_appointments":
+                return AppointmentCreateResult.NOT_CREATED
+            if constraint_name == "appointment_worker_workstation_fkey":
+                return AppointmentCreateResult.WORKER_NOT_FOUND
             raise
-        return True
+        return AppointmentCreateResult.CREATED
 
     @staticmethod
     async def delete(

@@ -5,7 +5,6 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import Range
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.workstation.appointments.model import (
@@ -14,6 +13,9 @@ from schedule_manager.workstation.appointments.model import (
 )
 from schedule_manager.workstation.appointments.repository import (
     AppointmentRepository,
+)
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
 )
 from schedule_manager.workstation.appointments.schemas import (
     AppointmentActionResult,
@@ -197,17 +199,26 @@ async def test_create_reports_exclusion_conflict_without_breaking_transaction(
         begin_at + timedelta(hours=1),
     )
 
-    assert await AppointmentService.create(test_session, first)
-    assert not await AppointmentService.create(test_session, conflicting)
-    assert await AppointmentService.create(
-        test_session,
-        _appointment(
-            workstation_id,
-            appointment_worker_id,
-            unit_context.creator.id,
-            begin_at + timedelta(hours=1),
-            begin_at + timedelta(hours=2),
-        ),
+    assert (
+        await AppointmentService.create(test_session, first)
+        == AppointmentCreateResult.CREATED
+    )
+    assert (
+        await AppointmentService.create(test_session, conflicting)
+        == AppointmentCreateResult.NOT_CREATED
+    )
+    assert (
+        await AppointmentService.create(
+            test_session,
+            _appointment(
+                workstation_id,
+                appointment_worker_id,
+                unit_context.creator.id,
+                begin_at + timedelta(hours=1),
+                begin_at + timedelta(hours=2),
+            ),
+        )
+        == AppointmentCreateResult.CREATED
     )
 
 
@@ -586,7 +597,7 @@ async def test_worker_removal_preserves_appointment_history(
 
 
 @pytest.mark.anyio
-async def test_worker_assignment_must_belong_to_the_appointment_workstation(
+async def test_create_reports_worker_missing_from_appointment_workstation(
     test_session: AsyncSession,
     unit_context: WorkstationContext,
     workstation_id: UUID,
@@ -604,14 +615,16 @@ async def test_worker_assignment_must_belong_to_the_appointment_workstation(
     )
     assert another_worker_id is not None
     begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
-    appointment = Appointment(
-        workstation_id=workstation_id,
-        worker_id=another_worker_id,
-        maker_id=unit_context.creator.id,
-        period=Range(begin_at, begin_at + timedelta(hours=1), bounds="[)"),
+    result = await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            another_worker_id,
+            unit_context.creator.id,
+            begin_at,
+            begin_at + timedelta(hours=1),
+        ),
     )
 
-    with pytest.raises(IntegrityError):
-        await AppointmentRepository.create(test_session, appointment)
-
+    assert result == AppointmentCreateResult.WORKER_NOT_FOUND
     assert await test_session.scalar(select(Appointment)) is None

@@ -11,6 +11,9 @@ from schedule_manager.database.connection import get_session
 from schedule_manager.workstation.appointments.errors import (
     AppointmentNotFoundError,
 )
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
+)
 from schedule_manager.workstation.appointments.schemas import (
     AppointmentActionResponse,
     AppointmentActionResult,
@@ -54,7 +57,10 @@ async def _require_workstation_access(
     "",
     response_model=AppointmentCreateResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={status.HTTP_200_OK: {"model": AppointmentCreateResponse}},
+    responses={
+        status.HTTP_200_OK: {"model": AppointmentCreateResponse},
+        status.HTTP_404_NOT_FOUND: {"model": AppointmentCreateResponse},
+    },
 )
 async def create_appointment(
     workstation_id: UUID,
@@ -63,8 +69,9 @@ async def create_appointment(
     current_user: CurrentUser,
     response: Response,
 ) -> AppointmentCreateResponse:
+    """Return the atomic scheduling outcome, including an invalid worker."""
     await _require_workstation_access(session, workstation_id, current_user.id)
-    created = await AppointmentService.create(
+    result = await AppointmentService.create(
         session,
         AppointmentAdd(
             workstation_id=workstation_id,
@@ -74,9 +81,11 @@ async def create_appointment(
             end_at=request.end_at,
         ),
     )
-    if not created:
+    if result == AppointmentCreateResult.NOT_CREATED:
         response.status_code = status.HTTP_200_OK
-    return AppointmentCreateResponse(created=created)
+    elif result == AppointmentCreateResult.WORKER_NOT_FOUND:
+        response.status_code = status.HTTP_404_NOT_FOUND
+    return AppointmentCreateResponse(result=result)
 
 
 @router.get("", response_model=list[AppointmentResponse])

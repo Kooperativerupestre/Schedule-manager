@@ -9,6 +9,9 @@ from fastapi.testclient import TestClient
 from schedule_manager.auth.dependencies import get_current_user
 from schedule_manager.database.connection import get_session
 from schedule_manager.main import app
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
+)
 from schedule_manager.workstation.appointments.schemas import (
     AppointmentActionResult,
     AppointmentAdd,
@@ -69,9 +72,16 @@ def test_create_appointment_uses_authenticated_user_and_returns_conflict_result(
 ) -> None:
     created_appointments: list[AppointmentAdd] = []
 
-    async def create(session: object, appointment: AppointmentAdd) -> bool:
+    async def create(
+        session: object,
+        appointment: AppointmentAdd,
+    ) -> AppointmentCreateResult:
         created_appointments.append(appointment)
-        return len(created_appointments) == 1
+        return [
+            AppointmentCreateResult.CREATED,
+            AppointmentCreateResult.NOT_CREATED,
+            AppointmentCreateResult.WORKER_NOT_FOUND,
+        ][len(created_appointments) - 1]
 
     monkeypatch.setattr(AppointmentService, "create", staticmethod(create))
     url = f"/workstations/{WORKSTATION_ID}/appointments"
@@ -83,12 +93,17 @@ def test_create_appointment_uses_authenticated_user_and_returns_conflict_result(
 
     created = appointment_client.post(url, json=payload)
     conflict = appointment_client.post(url, json=payload)
+    missing_worker = appointment_client.post(url, json=payload)
 
     assert created.status_code == 201
-    assert created.json() == {"created": True}
+    assert created.json() == {"result": AppointmentCreateResult.CREATED.value}
     assert conflict.status_code == 200
-    assert conflict.json() == {"created": False}
-    assert len(created_appointments) == 2
+    assert conflict.json() == {"result": AppointmentCreateResult.NOT_CREATED.value}
+    assert missing_worker.status_code == 404
+    assert missing_worker.json() == {
+        "result": AppointmentCreateResult.WORKER_NOT_FOUND.value
+    }
+    assert len(created_appointments) == 3
     assert created_appointments[0].maker_id == USER_ID
     assert created_appointments[0].workstation_id == WORKSTATION_ID
     assert created_appointments[0].worker_id == WORKER_ID

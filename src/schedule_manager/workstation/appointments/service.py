@@ -4,12 +4,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.unit.repository import UnitRepository
-from schedule_manager.workstation.appointments.errors import (
-    AppointmentWorkerNotFoundError,
-)
 from schedule_manager.workstation.appointments.model import AppointmentStatus
 from schedule_manager.workstation.appointments.repository import (
     AppointmentRepository,
+)
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
 )
 from schedule_manager.workstation.appointments.schema_translator import (
     AppointmentSchemaTranslator,
@@ -70,20 +70,12 @@ class AppointmentService:
     async def create(
         session: AsyncSession,
         appointment: AppointmentAdd,
-    ) -> bool:
-        worker = (
-            await WorkerRepository.get(
-                session,
-                appointment.workstation_id,
-                appointment.worker_id,
-            )
-            if appointment.worker_id is not None
-            else None
-        )
-        if worker is None:
-            raise AppointmentWorkerNotFoundError(
-                "Worker does not belong to the appointment workstation."
-            )
+    ) -> AppointmentCreateResult:
+        """Create an appointment without a racy pre-check for its worker.
+
+        The composite database foreign key validates worker existence and
+        workstation ownership atomically during insertion.
+        """
         model = AppointmentSchemaTranslator.to_model(appointment)
         return await AppointmentRepository.create(session, model)
 

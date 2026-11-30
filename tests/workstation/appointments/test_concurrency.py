@@ -22,6 +22,9 @@ from schedule_manager.unit.schemas import UnitAdd
 from schedule_manager.unit.service import UnitService
 from schedule_manager.user.model import User
 from schedule_manager.workstation.appointments.model import Appointment
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
+)
 from schedule_manager.workstation.appointments.schemas import (
     AppointmentActionResult,
     AppointmentAdd,
@@ -125,7 +128,7 @@ async def test_simultaneous_overlapping_requests_create_only_one_appointment(
     begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
     barrier = asyncio.Barrier(CONCURRENT_REQUESTS + 1)
 
-    async def create_simultaneously() -> tuple[bool, int]:
+    async def create_simultaneously() -> tuple[AppointmentCreateResult, int]:
         async with context.sessions() as session:
             await barrier.wait()
             backend_pid = await session.scalar(select(func.pg_backend_pid()))
@@ -150,7 +153,9 @@ async def test_simultaneous_overlapping_requests_create_only_one_appointment(
     await barrier.wait()
     outcomes = await asyncio.gather(*tasks)
 
-    assert sum(created for created, _ in outcomes) == 1
+    assert sum(
+        result == AppointmentCreateResult.CREATED for result, _ in outcomes
+    ) == 1
     assert len({pid for _, pid in outcomes}) > 1
 
     async with context.sessions() as session:

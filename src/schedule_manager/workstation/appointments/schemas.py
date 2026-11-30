@@ -5,6 +5,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from schedule_manager.workstation.appointments.model import AppointmentStatus
+from schedule_manager.workstation.appointments.results import (
+    AppointmentCreateResult,
+)
 
 
 class AppointmentTimeRange(BaseModel):
@@ -36,7 +39,7 @@ class AppointmentCreateRequest(AppointmentTimeRange):
 
 
 class AppointmentCreateResponse(BaseModel):
-    created: bool
+    result: AppointmentCreateResult
 
 
 class AppointmentAvailabilityResponse(BaseModel):
