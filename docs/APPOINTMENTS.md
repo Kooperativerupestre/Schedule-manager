@@ -10,9 +10,11 @@ All application datetimes must be timezone-aware and UTC. Naive values are inval
 
 ## Scheduling and concurrency
 
-`WorkstationService.can_schedule` (implemented by the appointments subdomain) is an advisory read that returns whether an active appointment currently overlaps the requested period. It is not a reservation and its result can become stale immediately.
+`WorkstationService.can_schedule` (implemented by the appointments subdomain) is an advisory read that returns whether a single weekly availability entry covers the requested period and no active appointment currently overlaps it. It is not a reservation and its result can become stale immediately.
 
-`AppointmentService.create` does not perform pre-insert queries for either overlap or worker validity. PostgreSQL's `no_overlapping_appointments` exclusion constraint is authoritative for schedule conflicts, and the composite worker/workstation foreign key validates the worker assignment atomically with insertion. It returns `AppointmentCreateResult.CREATED`, `AppointmentCreateResult.NOT_CREATED` for an overlapping active appointment, or `AppointmentCreateResult.WORKER_NOT_FOUND` when no worker assignment matches that workstation. Other database errors are raised. The database operation is isolated in a savepoint so a rejected appointment does not invalidate the caller's transaction.
+`AppointmentService.create` locks workstation availability entries with `SELECT FOR UPDATE` and requires the complete appointment period to fit in one entry for the same weekday. It does not combine adjacent availability entries. The row locks remain until the caller's transaction ends, so concurrent availability updates/deletes wait until the appointment decision commits. Existing appointments remain valid if availability is later changed.
+
+The service does not query appointments for an overlap before inserting. PostgreSQL's `no_overlapping_appointments` exclusion constraint is the atomic source of truth; an exclusion violation becomes `AppointmentCreateResult.APPOINTMENT_OVERLAP`. The service returns `AppointmentCreateResult.NO_AVAILABLE_HOURS` when no single weekly entry covers the requested period, and `AppointmentCreateResult.WORKER_NOT_FOUND` when the composite worker/workstation foreign key rejects the assignment. Successful insertion returns `AppointmentCreateResult.CREATED`; other database errors are raised. The database operation is isolated in a savepoint so a rejected appointment does not invalidate the caller's transaction.
 
 The exclusion constraint is scoped to one workstation and excludes canceled appointments. Concurrency tests must use independent sessions/connections and verify that simultaneous overlapping requests cannot create more than one active appointment.
 
@@ -26,7 +28,7 @@ Migration `0000006` adds worker assignment to the existing appointments table an
 
 The authenticated endpoints are nested under `/workstations/{workstation_id}/appointments`. Users must be unit members to list, create, inspect, or delete appointments at a workstation. New appointments use the authenticated user as their maker; the maker ID is not accepted from the request body.
 
-- `POST /workstations/{workstation_id}/appointments` accepts `worker_id`, `begin_at`, and `end_at`, then creates an appointment using the authenticated user as maker. It returns `{"result": "created"}` (201), `{"result": "not_created"}` on overlap (200), or `{"result": "worker_not_found"}` when the worker is not assigned to that workstation (404).
+- `POST /workstations/{workstation_id}/appointments` accepts `worker_id`, `begin_at`, and `end_at`, then creates an appointment using the authenticated user as maker. It returns `{"result": "created"}` (201), `{"result": "appointment_overlap"}` or `{"result": "no_available_hours"}` (200), or `{"result": "worker_not_found"}` when the worker is not assigned to that workstation (404).
 - `GET /workstations/{workstation_id}/appointments?begin_at=...&end_at=...` lists overlapping appointments.
 - `GET /workstations/{workstation_id}/appointments/availability?begin_at=...&end_at=...` returns the advisory `can_schedule` result.
 - `GET` and `DELETE /workstations/{workstation_id}/appointments/{appointment_id}` inspect or remove one appointment.

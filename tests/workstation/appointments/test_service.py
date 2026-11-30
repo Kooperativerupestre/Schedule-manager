@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta, timezone
 from uuid import UUID
 
 import pytest
@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.workstation.appointments.model import (
     Appointment,
     AppointmentStatus,
@@ -16,12 +17,19 @@ from schedule_manager.workstation.appointments.repository import (
 )
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
+    AppointmentSchedulingConflict,
+)
+from schedule_manager.workstation.appointments.schema_translator import (
+    AppointmentSchemaTranslator,
 )
 from schedule_manager.workstation.appointments.schemas import (
     AppointmentActionResult,
     AppointmentAdd,
 )
 from schedule_manager.workstation.appointments.service import AppointmentService
+from schedule_manager.workstation.availability.service import (
+    WorkstationAvailabilityService,
+)
 from schedule_manager.workstation.schemas import WorkstationAdd
 from schedule_manager.workstation.service import WorkstationService
 from schedule_manager.workstation.workers.service import WorkerService
@@ -131,6 +139,16 @@ async def test_overlapping_periods_are_allowed_on_different_workstations(
         WorkstationAdd(name="Second workstation", unit_id=unit_context.unit_id),
         unit_context.creator.id,
     )
+    await WorkstationAvailabilityService.create(
+        test_session,
+        second_workstation_id,
+        WeeklyTimeRange(
+            weekday=Weekday.TUESDAY,
+            start_time=time(8),
+            end_time=time(20),
+        ),
+        unit_context.creator.id,
+    )
     begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
     assert await AppointmentService.create(
         test_session,
@@ -205,7 +223,7 @@ async def test_create_reports_exclusion_conflict_without_breaking_transaction(
     )
     assert (
         await AppointmentService.create(test_session, conflicting)
-        == AppointmentCreateResult.NOT_CREATED
+        == AppointmentCreateResult.APPOINTMENT_OVERLAP
     )
     assert (
         await AppointmentService.create(
@@ -219,6 +237,108 @@ async def test_create_reports_exclusion_conflict_without_breaking_transaction(
             ),
         )
         == AppointmentCreateResult.CREATED
+    )
+
+
+@pytest.mark.anyio
+async def test_create_rejects_time_without_weekly_availability(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    begin_at = datetime(2030, 1, 3, 9, tzinfo=UTC)
+
+    result = await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            begin_at,
+            begin_at + timedelta(hours=1),
+        ),
+    )
+
+    assert result == AppointmentCreateResult.NO_AVAILABLE_HOURS
+    assert await test_session.scalar(select(Appointment)) is None
+
+
+@pytest.mark.anyio
+async def test_appointment_must_fit_inside_one_availability_entry(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    await WorkstationAvailabilityService.create(
+        test_session,
+        workstation_id,
+        WeeklyTimeRange(
+            weekday=Weekday.THURSDAY,
+            start_time=time(9),
+            end_time=time(12),
+        ),
+        unit_context.creator.id,
+    )
+    await WorkstationAvailabilityService.create(
+        test_session,
+        workstation_id,
+        WeeklyTimeRange(
+            weekday=Weekday.THURSDAY,
+            start_time=time(12),
+            end_time=time(17),
+        ),
+        unit_context.creator.id,
+    )
+    begin_at = datetime(2030, 1, 3, 11, tzinfo=UTC)
+
+    result = await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            begin_at,
+            begin_at + timedelta(hours=2),
+        ),
+    )
+
+    assert result == AppointmentCreateResult.NO_AVAILABLE_HOURS
+    assert await test_session.scalar(select(Appointment)) is None
+
+
+@pytest.mark.anyio
+async def test_scheduling_conflict_check_reports_hours_and_no_hours(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    covered_period = AppointmentSchemaTranslator.to_range(
+        datetime(2030, 1, 1, 9, tzinfo=UTC),
+        datetime(2030, 1, 1, 10, tzinfo=UTC),
+    )
+    uncovered_period = AppointmentSchemaTranslator.to_range(
+        datetime(2030, 1, 3, 9, tzinfo=UTC),
+        datetime(2030, 1, 3, 10, tzinfo=UTC),
+    )
+
+    assert (
+        await AppointmentRepository.has_scheduling_conflict(
+            test_session,
+            workstation_id,
+            covered_period,
+        )
+        == AppointmentSchedulingConflict.OK
+    )
+    assert (
+        await AppointmentRepository.has_scheduling_conflict(
+            test_session,
+            workstation_id,
+            uncovered_period,
+        )
+        == AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
     )
 
 
@@ -601,6 +721,7 @@ async def test_create_reports_worker_missing_from_appointment_workstation(
     test_session: AsyncSession,
     unit_context: WorkstationContext,
     workstation_id: UUID,
+    appointment_worker_id: UUID,
 ) -> None:
     another_workstation_id = await WorkstationService.create(
         test_session,

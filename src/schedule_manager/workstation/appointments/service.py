@@ -10,6 +10,7 @@ from schedule_manager.workstation.appointments.repository import (
 )
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
+    AppointmentSchedulingConflict,
 )
 from schedule_manager.workstation.appointments.schema_translator import (
     AppointmentSchemaTranslator,
@@ -60,6 +61,15 @@ class AppointmentService:
         end_at: datetime,
     ) -> bool:
         period = AppointmentSchemaTranslator.to_range(begin_at, end_at)
+        if (
+            await AppointmentRepository.has_scheduling_conflict(
+                session,
+                workstation_id,
+                period,
+            )
+            == AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+        ):
+            return False
         return not await AppointmentRepository.has_overlap(
             session,
             workstation_id,
@@ -71,12 +81,21 @@ class AppointmentService:
         session: AsyncSession,
         appointment: AppointmentAdd,
     ) -> AppointmentCreateResult:
-        """Create an appointment without a racy pre-check for its worker.
+        """Check weekly hours under lock and let the database arbitrate overlap.
 
         The composite database foreign key validates worker existence and
-        workstation ownership atomically during insertion.
+        workstation ownership atomically during insertion. No appointment
+        overlap query is run before insertion; its exclusion constraint is the
+        atomic source of truth.
         """
         model = AppointmentSchemaTranslator.to_model(appointment)
+        scheduling_conflict = await AppointmentRepository.has_scheduling_conflict(
+            session,
+            appointment.workstation_id,
+            model.period,
+        )
+        if scheduling_conflict == AppointmentSchedulingConflict.NO_AVAILABLE_HOURS:
+            return AppointmentCreateResult.NO_AVAILABLE_HOURS
         return await AppointmentRepository.create(session, model)
 
     @staticmethod

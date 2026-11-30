@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
@@ -12,6 +12,10 @@ from schedule_manager.workstation.appointments.model import (
 )
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
+    AppointmentSchedulingConflict,
+)
+from schedule_manager.workstation.availability.model import (
+    WorkstationAvailability,
 )
 
 
@@ -59,6 +63,59 @@ class AppointmentRepository:
         return bool(await session.scalar(statement))
 
     @staticmethod
+    async def has_scheduling_conflict(
+        session: AsyncSession,
+        workstation_id: UUID,
+        period: Range[datetime],
+    ) -> AppointmentSchedulingConflict:
+        """Check weekly coverage while locking its rows through transaction end.
+
+        This intentionally does not query appointments for overlap; the
+        appointment exclusion constraint decides that atomically on insert.
+        """
+        availability = await session.scalars(
+            select(WorkstationAvailability)
+            .where(WorkstationAvailability.workstation_id == workstation_id)
+            .with_for_update()
+        )
+        entries = list(availability)
+        begin_at = period.lower
+        end_at = period.upper
+        if begin_at is None or end_at is None:
+            raise ValueError("Appointment periods must be finite.")
+
+        begin_at = begin_at.astimezone(UTC)
+        end_at = end_at.astimezone(UTC)
+        if begin_at.date() != end_at.date():
+            return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+
+        for entry in entries:
+            available_begin = entry.period.lower
+            available_end = entry.period.upper
+            if available_begin is None or available_end is None:
+                raise ValueError("Weekly availability periods must be finite.")
+
+            available_begin = available_begin.astimezone(UTC)
+            available_end = available_end.astimezone(UTC)
+            if available_begin.weekday() != begin_at.weekday():
+                continue
+
+            actual_available_begin = datetime.combine(
+                begin_at.date(),
+                available_begin.timetz().replace(tzinfo=None),
+                UTC,
+            )
+            actual_available_end = datetime.combine(
+                begin_at.date(),
+                available_end.timetz().replace(tzinfo=None),
+                UTC,
+            )
+            if begin_at >= actual_available_begin and end_at <= actual_available_end:
+                return AppointmentSchedulingConflict.OK
+
+        return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+
+    @staticmethod
     async def create(
         session: AsyncSession,
         appointment: Appointment,
@@ -76,7 +133,7 @@ class AppointmentRepository:
             diagnostic = getattr(error.orig, "diag", None)
             constraint_name = getattr(diagnostic, "constraint_name", None)
             if constraint_name == "no_overlapping_appointments":
-                return AppointmentCreateResult.NOT_CREATED
+                return AppointmentCreateResult.APPOINTMENT_OVERLAP
             if constraint_name == "appointment_worker_workstation_fkey":
                 return AppointmentCreateResult.WORKER_NOT_FOUND
             raise

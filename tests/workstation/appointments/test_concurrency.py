@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 
 import pytest
@@ -17,6 +17,7 @@ from schedule_manager.base_model import Base
 from schedule_manager.business.model import Business
 from schedule_manager.business.schemas import BusinessAdd
 from schedule_manager.business.service import BusinessService
+from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.settings import settings
 from schedule_manager.unit.schemas import UnitAdd
 from schedule_manager.unit.service import UnitService
@@ -30,6 +31,9 @@ from schedule_manager.workstation.appointments.schemas import (
     AppointmentAdd,
 )
 from schedule_manager.workstation.appointments.service import AppointmentService
+from schedule_manager.workstation.availability.service import (
+    WorkstationAvailabilityService,
+)
 from schedule_manager.workstation.schemas import WorkstationAdd
 from schedule_manager.workstation.service import WorkstationService
 from schedule_manager.workstation.workers.service import WorkerService
@@ -45,6 +49,7 @@ class AppointmentConcurrencyContext:
     workstation_id: UUID
     maker_id: UUID
     worker_id: UUID
+    tuesday_availability_id: UUID
 
 
 @pytest.fixture
@@ -100,6 +105,26 @@ async def appointment_concurrency_context() -> AsyncIterator[
                 maker.id,
             )
             assert worker_id is not None
+            availability = await WorkstationAvailabilityService.create(
+                session,
+                workstation_id,
+                WeeklyTimeRange(
+                    weekday=Weekday.TUESDAY,
+                    start_time=time(8),
+                    end_time=time(20),
+                ),
+                maker.id,
+            )
+            await WorkstationAvailabilityService.create(
+                session,
+                workstation_id,
+                WeeklyTimeRange(
+                    weekday=Weekday.WEDNESDAY,
+                    start_time=time(8),
+                    end_time=time(20),
+                ),
+                maker.id,
+            )
             context = AppointmentConcurrencyContext(
                 engine=engine,
                 sessions=sessions,
@@ -107,6 +132,7 @@ async def appointment_concurrency_context() -> AsyncIterator[
                 workstation_id=workstation_id,
                 maker_id=maker.id,
                 worker_id=worker_id,
+                tuesday_availability_id=availability.id,
             )
 
         yield context
@@ -156,7 +182,157 @@ async def test_simultaneous_overlapping_requests_create_only_one_appointment(
     assert sum(
         result == AppointmentCreateResult.CREATED for result, _ in outcomes
     ) == 1
+    assert sum(
+        result == AppointmentCreateResult.APPOINTMENT_OVERLAP
+        for result, _ in outcomes
+    ) == CONCURRENT_REQUESTS - 1
     assert len({pid for _, pid in outcomes}) > 1
+
+    async with context.sessions() as session:
+        appointments = await AppointmentService.get_in_range(
+            session,
+            context.workstation_id,
+            begin_at,
+            begin_at + timedelta(hours=1),
+        )
+    assert len(appointments) == 1
+
+
+@pytest.mark.anyio
+async def test_simultaneous_non_overlapping_appointments_all_succeed(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 1, 8, tzinfo=UTC)
+    barrier = asyncio.Barrier(CONCURRENT_REQUESTS + 1)
+
+    async def create_in_distinct_slot(index: int) -> tuple[AppointmentCreateResult, int]:
+        async with context.sessions() as session:
+            await barrier.wait()
+            backend_pid = await session.scalar(select(func.pg_backend_pid()))
+            if backend_pid is None:
+                raise RuntimeError("PostgreSQL did not return a backend PID.")
+            start = begin_at + timedelta(minutes=15 * index)
+            result = await AppointmentService.create(
+                session,
+                AppointmentAdd(
+                    workstation_id=context.workstation_id,
+                    worker_id=context.worker_id,
+                    maker_id=context.maker_id,
+                    begin_at=start,
+                    end_at=start + timedelta(minutes=15),
+                ),
+            )
+            await session.commit()
+            return result, backend_pid
+
+    tasks = [
+        asyncio.create_task(create_in_distinct_slot(index))
+        for index in range(CONCURRENT_REQUESTS)
+    ]
+    await barrier.wait()
+    outcomes = await asyncio.gather(*tasks)
+
+    assert all(
+        result == AppointmentCreateResult.CREATED for result, _ in outcomes
+    )
+    assert len({pid for _, pid in outcomes}) > 1
+
+    async with context.sessions() as session:
+        appointments = await AppointmentService.get_in_range(
+            session,
+            context.workstation_id,
+            begin_at,
+            begin_at + timedelta(hours=6),
+        )
+    assert len(appointments) == CONCURRENT_REQUESTS
+
+
+@pytest.mark.anyio
+async def test_availability_update_waits_for_in_progress_appointment_scheduling(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
+    appointment_checked = asyncio.Event()
+    commit_appointment = asyncio.Event()
+    update_backend_pid: asyncio.Future[int] = (
+        asyncio.get_running_loop().create_future()
+    )
+
+    async def create_and_hold_transaction() -> None:
+        async with context.sessions() as session:
+            result = await AppointmentService.create(
+                session,
+                AppointmentAdd(
+                    workstation_id=context.workstation_id,
+                    worker_id=context.worker_id,
+                    maker_id=context.maker_id,
+                    begin_at=begin_at,
+                    end_at=begin_at + timedelta(hours=1),
+                ),
+            )
+            if result != AppointmentCreateResult.CREATED:
+                raise AssertionError(f"Unexpected appointment result: {result}")
+            appointment_checked.set()
+            await commit_appointment.wait()
+            await session.commit()
+
+    async def update_availability() -> None:
+        async with context.sessions() as session:
+            backend_pid = await session.scalar(select(func.pg_backend_pid()))
+            if backend_pid is None:
+                raise RuntimeError("PostgreSQL did not return a backend PID.")
+            update_backend_pid.set_result(backend_pid)
+            await WorkstationAvailabilityService.update(
+                session,
+                context.workstation_id,
+                context.tuesday_availability_id,
+                WeeklyTimeRange(
+                    weekday=Weekday.TUESDAY,
+                    start_time=time(10),
+                    end_time=time(20),
+                ),
+                context.maker_id,
+            )
+            await session.commit()
+
+    async def wait_until_blocked(backend_pid: int) -> None:
+        deadline = asyncio.get_running_loop().time() + 5
+        while asyncio.get_running_loop().time() < deadline:
+            async with context.sessions() as monitor_session:
+                blockers = await monitor_session.scalar(
+                    select(func.pg_blocking_pids(backend_pid))
+                )
+            if blockers:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("Availability update did not wait for the row lock.")
+
+    create_task = asyncio.create_task(create_and_hold_transaction())
+    await asyncio.wait_for(appointment_checked.wait(), timeout=5)
+    update_task = asyncio.create_task(update_availability())
+
+    try:
+        backend_pid = await asyncio.wait_for(update_backend_pid, timeout=5)
+        await wait_until_blocked(backend_pid)
+        assert not update_task.done()
+    finally:
+        commit_appointment.set()
+
+    await asyncio.wait_for(
+        asyncio.gather(create_task, update_task),
+        timeout=10,
+    )
+
+    async with context.sessions() as session:
+        updated_availability = await WorkstationAvailabilityService.get(
+            session,
+            context.workstation_id,
+            context.tuesday_availability_id,
+            context.maker_id,
+        )
+    assert updated_availability.start_time == time(10)
 
     async with context.sessions() as session:
         appointments = await AppointmentService.get_in_range(

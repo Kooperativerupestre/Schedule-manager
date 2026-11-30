@@ -12,6 +12,8 @@ To represent recurrence with a range, all weekly intervals use the first ISO wee
 
 Only a unit owner may create, update, or delete availability intervals for workstations in that unit. Any unit member may list or inspect them. The database enforces non-overlap for each workstation with a GiST exclusion constraint over `workstation_id` and the range. Overlapping intervals for different workstations are allowed. The exclusion constraint is authoritative under concurrent writes; rejected overlaps return HTTP 409. Deleting a workstation cascades to its availability intervals.
 
+Appointment scheduling locks the workstation's availability rows with `SELECT FOR UPDATE` and retains those locks until transaction completion. Updating or deleting a locked interval therefore waits until that scheduling attempt commits. A booking must fit inside one entry; adjacent entries are not combined. Availability changes do not invalidate appointments that were already created. Appointment overlaps are not checked with a preliminary query: the appointments exclusion constraint decides them atomically on insert.
+
 ## HTTP API
 
 - `POST /workstations/{workstation_id}/availability` accepts `weekday`, `start_time`, and `end_time`, and returns the created interval including its ID.

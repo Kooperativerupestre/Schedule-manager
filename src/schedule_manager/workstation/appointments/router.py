@@ -81,7 +81,10 @@ async def create_appointment(
             end_at=request.end_at,
         ),
     )
-    if result == AppointmentCreateResult.NOT_CREATED:
+    if result in {
+        AppointmentCreateResult.APPOINTMENT_OVERLAP,
+        AppointmentCreateResult.NO_AVAILABLE_HOURS,
+    }:
         response.status_code = status.HTTP_200_OK
     elif result == AppointmentCreateResult.WORKER_NOT_FOUND:
         response.status_code = status.HTTP_404_NOT_FOUND

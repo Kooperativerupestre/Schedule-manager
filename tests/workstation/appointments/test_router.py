@@ -79,7 +79,8 @@ def test_create_appointment_uses_authenticated_user_and_returns_conflict_result(
         created_appointments.append(appointment)
         return [
             AppointmentCreateResult.CREATED,
-            AppointmentCreateResult.NOT_CREATED,
+            AppointmentCreateResult.APPOINTMENT_OVERLAP,
+            AppointmentCreateResult.NO_AVAILABLE_HOURS,
             AppointmentCreateResult.WORKER_NOT_FOUND,
         ][len(created_appointments) - 1]
 
@@ -93,17 +94,24 @@ def test_create_appointment_uses_authenticated_user_and_returns_conflict_result(
 
     created = appointment_client.post(url, json=payload)
     conflict = appointment_client.post(url, json=payload)
+    unavailable = appointment_client.post(url, json=payload)
     missing_worker = appointment_client.post(url, json=payload)
 
     assert created.status_code == 201
     assert created.json() == {"result": AppointmentCreateResult.CREATED.value}
     assert conflict.status_code == 200
-    assert conflict.json() == {"result": AppointmentCreateResult.NOT_CREATED.value}
+    assert conflict.json() == {
+        "result": AppointmentCreateResult.APPOINTMENT_OVERLAP.value
+    }
+    assert unavailable.status_code == 200
+    assert unavailable.json() == {
+        "result": AppointmentCreateResult.NO_AVAILABLE_HOURS.value
+    }
     assert missing_worker.status_code == 404
     assert missing_worker.json() == {
         "result": AppointmentCreateResult.WORKER_NOT_FOUND.value
     }
-    assert len(created_appointments) == 3
+    assert len(created_appointments) == 4
     assert created_appointments[0].maker_id == USER_ID
     assert created_appointments[0].workstation_id == WORKSTATION_ID
     assert created_appointments[0].worker_id == WORKER_ID
