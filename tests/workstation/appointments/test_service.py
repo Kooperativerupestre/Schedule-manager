@@ -30,6 +30,15 @@ from schedule_manager.workstation.appointments.service import AppointmentService
 from schedule_manager.workstation.availability.service import (
     WorkstationAvailabilityService,
 )
+from schedule_manager.workstation.exceptions.model import (
+    WorkstationExceptionStatus,
+)
+from schedule_manager.workstation.exceptions.schemas import (
+    WorkstationExceptionInput,
+)
+from schedule_manager.workstation.exceptions.service import (
+    WorkstationExceptionService,
+)
 from schedule_manager.workstation.schemas import WorkstationAdd
 from schedule_manager.workstation.service import WorkstationService
 from schedule_manager.workstation.workers.service import WorkerService
@@ -125,6 +134,240 @@ async def test_cancelled_appointment_does_not_block_scheduling(
         begin_at,
         begin_at + timedelta(hours=1),
     )
+
+
+@pytest.mark.anyio
+async def test_open_exception_extends_weekly_hours_without_a_gap(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    availabilities = await WorkstationAvailabilityService.get_all(
+        test_session,
+        workstation_id,
+        unit_context.creator.id,
+    )
+    tuesday = next(
+        availability
+        for availability in availabilities
+        if availability.weekday == Weekday.TUESDAY
+    )
+    await WorkstationAvailabilityService.update(
+        test_session,
+        workstation_id,
+        tuesday.id,
+        WeeklyTimeRange(
+            weekday=Weekday.TUESDAY,
+            start_time=time(12),
+            end_time=time(16),
+        ),
+        unit_context.creator.id,
+    )
+    exception_start = datetime(2030, 1, 1, 16, tzinfo=UTC)
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=exception_start,
+            end_at=datetime(2030, 1, 1, 19, tzinfo=UTC),
+            status=WorkstationExceptionStatus.OPEN,
+        ),
+        unit_context.creator.id,
+    )
+
+    appointment_start = datetime(2030, 1, 1, 15, tzinfo=UTC)
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            appointment_start,
+            datetime(2030, 1, 1, 17, tzinfo=UTC),
+        ),
+    ) == AppointmentCreateResult.CREATED
+
+
+@pytest.mark.anyio
+async def test_open_exception_can_overlap_weekly_hours_and_extend_them(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    availabilities = await WorkstationAvailabilityService.get_all(
+        test_session,
+        workstation_id,
+        unit_context.creator.id,
+    )
+    tuesday = next(
+        availability
+        for availability in availabilities
+        if availability.weekday == Weekday.TUESDAY
+    )
+    await WorkstationAvailabilityService.update(
+        test_session,
+        workstation_id,
+        tuesday.id,
+        WeeklyTimeRange(
+            weekday=Weekday.TUESDAY,
+            start_time=time(12),
+            end_time=time(16),
+        ),
+        unit_context.creator.id,
+    )
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=datetime(2030, 1, 1, 15, 30, tzinfo=UTC),
+            end_at=datetime(2030, 1, 1, 19, tzinfo=UTC),
+            status=WorkstationExceptionStatus.OPEN,
+        ),
+        unit_context.creator.id,
+    )
+
+    appointment_start = datetime(2030, 1, 1, 15, tzinfo=UTC)
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            appointment_start,
+            datetime(2030, 1, 1, 17, tzinfo=UTC),
+        ),
+    ) == AppointmentCreateResult.CREATED
+
+
+@pytest.mark.anyio
+async def test_open_exception_does_not_bridge_a_positive_gap(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    availabilities = await WorkstationAvailabilityService.get_all(
+        test_session,
+        workstation_id,
+        unit_context.creator.id,
+    )
+    tuesday = next(
+        availability
+        for availability in availabilities
+        if availability.weekday == Weekday.TUESDAY
+    )
+    await WorkstationAvailabilityService.update(
+        test_session,
+        workstation_id,
+        tuesday.id,
+        WeeklyTimeRange(
+            weekday=Weekday.TUESDAY,
+            start_time=time(12),
+            end_time=time(16),
+        ),
+        unit_context.creator.id,
+    )
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=datetime(2030, 1, 1, 16, 1, tzinfo=UTC),
+            end_at=datetime(2030, 1, 1, 19, tzinfo=UTC),
+            status=WorkstationExceptionStatus.OPEN,
+        ),
+        unit_context.creator.id,
+    )
+
+    appointment_start = datetime(2030, 1, 1, 15, tzinfo=UTC)
+    appointment_end = datetime(2030, 1, 1, 17, tzinfo=UTC)
+    assert not await WorkstationService.can_schedule(
+        test_session,
+        workstation_id,
+        appointment_start,
+        appointment_end,
+    )
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            appointment_start,
+            appointment_end,
+        ),
+    ) == AppointmentCreateResult.NO_AVAILABLE_HOURS
+
+
+@pytest.mark.anyio
+async def test_closed_exception_overrides_weekly_availability(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    closed_start = datetime(2030, 1, 1, 9, tzinfo=UTC)
+    closed_end = datetime(2030, 1, 1, 10, tzinfo=UTC)
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=closed_start,
+            end_at=closed_end,
+            status=WorkstationExceptionStatus.CLOSED,
+        ),
+        unit_context.creator.id,
+    )
+
+    assert not await WorkstationService.can_schedule(
+        test_session,
+        workstation_id,
+        closed_start,
+        closed_end,
+    )
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            closed_start,
+            closed_end,
+        ),
+    ) == AppointmentCreateResult.NO_AVAILABLE_HOURS
+
+
+@pytest.mark.anyio
+async def test_open_exception_allows_scheduling_without_weekly_availability(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    open_start = datetime(2030, 1, 2, 9, tzinfo=UTC)
+    open_end = datetime(2030, 1, 2, 10, tzinfo=UTC)
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=open_start,
+            end_at=open_end,
+            status=WorkstationExceptionStatus.OPEN,
+        ),
+        unit_context.creator.id,
+    )
+
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            open_start,
+            open_end,
+        ),
+    ) == AppointmentCreateResult.CREATED
 
 
 @pytest.mark.anyio

@@ -17,6 +17,11 @@ from schedule_manager.workstation.appointments.results import (
 from schedule_manager.workstation.availability.model import (
     WorkstationAvailability,
 )
+from schedule_manager.workstation.exceptions.model import (
+    WorkstationException,
+    WorkstationExceptionStatus,
+)
+from schedule_manager.workstation.repository import WorkstationRepository
 
 
 class AppointmentRepository:
@@ -68,17 +73,34 @@ class AppointmentRepository:
         workstation_id: UUID,
         period: Range[datetime],
     ) -> AppointmentSchedulingConflict:
-        """Check weekly coverage while locking its rows through transaction end.
+        """Check effective hours while coordinating schedule mutations.
 
-        This intentionally does not query appointments for overlap; the
-        appointment exclusion constraint decides that atomically on insert.
+        The workstation row serializes this check with availability and
+        exception writes, including inserts where no schedule row exists yet.
+        Closed exceptions override weekly hours. Open exceptions provide
+        coverage themselves and extend a weekly interval when their ranges
+        touch or overlap, so any positive gap remains unavailable.
+        Appointment overlaps are left to the exclusion constraint on insert.
         """
+        workstation = await WorkstationRepository.get_for_update(
+            session,
+            workstation_id,
+        )
+        if workstation is None:
+            return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+
         availability = await session.scalars(
             select(WorkstationAvailability)
             .where(WorkstationAvailability.workstation_id == workstation_id)
             .with_for_update()
         )
         entries = list(availability)
+        exceptions = await session.scalars(
+            select(WorkstationException)
+            .where(WorkstationException.workstation_id == workstation_id)
+            .with_for_update()
+        )
+        exception_entries = list(exceptions)
         begin_at = period.lower
         end_at = period.upper
         if begin_at is None or end_at is None:
@@ -86,6 +108,34 @@ class AppointmentRepository:
 
         begin_at = begin_at.astimezone(UTC)
         end_at = end_at.astimezone(UTC)
+        if any(
+            exception.status == WorkstationExceptionStatus.CLOSED
+            and exception.period.lower is not None
+            and exception.period.upper is not None
+            and exception.period.lower < end_at
+            and exception.period.upper > begin_at
+            for exception in exception_entries
+        ):
+            return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+
+        open_exception_ranges: list[tuple[datetime, datetime]] = []
+        for exception in exception_entries:
+            if exception.status != WorkstationExceptionStatus.OPEN:
+                continue
+            exception_begin = exception.period.lower
+            exception_end = exception.period.upper
+            if exception_begin is None or exception_end is None:
+                raise ValueError("Workstation exception periods must be finite.")
+            open_exception_ranges.append(
+                (exception_begin.astimezone(UTC), exception_end.astimezone(UTC))
+            )
+
+        if any(
+            exception_begin <= begin_at and end_at <= exception_end
+            for exception_begin, exception_end in open_exception_ranges
+        ):
+            return AppointmentSchedulingConflict.OK
+
         if begin_at.date() != end_at.date():
             return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
 
@@ -110,6 +160,30 @@ class AppointmentRepository:
                 available_end.timetz().replace(tzinfo=None),
                 UTC,
             )
+            matching_exceptions = sorted(
+                (
+                    (exception_begin, exception_end)
+                    for exception_begin, exception_end in open_exception_ranges
+                    if exception_begin.date() == begin_at.date()
+                ),
+                key=lambda interval: interval[0],
+            )
+            changed = True
+            while changed:
+                changed = False
+                for exception_begin, exception_end in matching_exceptions:
+                    if (
+                        exception_begin < actual_available_begin
+                        and exception_end >= actual_available_begin
+                    ):
+                        actual_available_begin = exception_begin
+                        changed = True
+                    if (
+                        exception_begin <= actual_available_end
+                        and exception_end > actual_available_end
+                    ):
+                        actual_available_end = exception_end
+                        changed = True
             if begin_at >= actual_available_begin and end_at <= actual_available_end:
                 return AppointmentSchedulingConflict.OK
 

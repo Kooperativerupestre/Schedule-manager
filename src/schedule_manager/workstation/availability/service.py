@@ -143,7 +143,10 @@ class WorkstationAvailabilityService:
         workstation_id: UUID,
         requester_id: UUID,
     ) -> None:
-        workstation = await WorkstationRepository.get(session, workstation_id)
+        workstation = await WorkstationRepository.get_for_update(
+            session,
+            workstation_id,
+        )
         if workstation is None:
             raise WorkstationNotFoundError("Workstation not found.")
         if not await UnitRepository.is_owner(

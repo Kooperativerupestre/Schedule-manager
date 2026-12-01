@@ -14,6 +14,8 @@ Only a unit owner may create, update, or delete availability intervals for works
 
 Appointment scheduling locks the workstation's availability rows with `SELECT FOR UPDATE` and retains those locks until transaction completion. Updating or deleting a locked interval therefore waits until that scheduling attempt commits. A booking must fit inside one entry; adjacent entries are not combined. Availability changes do not invalidate appointments that were already created. Appointment overlaps are not checked with a preliminary query: the appointments exclusion constraint decides them atomically on insert.
 
+Date-specific workstation exceptions are documented and exposed through the same workstation scope. An exception is an absolute UTC interval, not a weekly recurrence, so the same calendar interval in different years is distinct. Its status is `open` or `closed`; closed exceptions override weekly hours, while open exceptions allow scheduling outside them. An open exception extends a weekly interval when their boundaries touch or overlap, with no gap. In that case appointments may span the combined interval. Exceptions cannot overlap one another for the same workstation, regardless of status.
+
 ## HTTP API
 
 - `POST /workstations/{workstation_id}/availability` accepts `weekday`, `start_time`, and `end_time`, and returns the created interval including its ID.
@@ -21,3 +23,5 @@ Appointment scheduling locks the workstation's availability rows with `SELECT FO
 - `PUT /workstations/{workstation_id}/availability/{availability_id}` replaces an interval's weekday and times; `DELETE` on the same path removes it.
 
 The authenticated user must be a unit member to read availability and a unit owner to create, replace, or delete it.
+
+The exception CRUD is under `/workstations/{workstation_id}/exceptions`. It accepts timezone-aware `begin_at`, `end_at`, and `status` (`open` or `closed`); unit members may list or inspect exceptions, while only unit owners may create, replace, or delete them. The database enforces non-overlap with a GiST exclusion constraint.

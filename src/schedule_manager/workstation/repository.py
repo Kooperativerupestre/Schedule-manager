@@ -17,6 +17,22 @@ class WorkstationRepository:
         )
 
     @staticmethod
+    async def get_for_update(
+        session: AsyncSession,
+        workstation_id: UUID,
+    ) -> Workstation | None:
+        """Lock the schedule's parent row to serialize schedule reads and writes.
+
+        This also prevents inserts racing a scheduling check when no child
+        availability or exception row exists yet.
+        """
+        return await session.scalar(
+            select(Workstation)
+            .where(Workstation.id == workstation_id)
+            .with_for_update()
+        )
+
+    @staticmethod
     async def create(
         session: AsyncSession,
         workstation: Workstation,

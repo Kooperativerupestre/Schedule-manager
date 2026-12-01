@@ -34,6 +34,19 @@ from schedule_manager.workstation.appointments.service import AppointmentService
 from schedule_manager.workstation.availability.service import (
     WorkstationAvailabilityService,
 )
+from schedule_manager.workstation.exceptions.errors import (
+    WorkstationExceptionConflictError,
+)
+from schedule_manager.workstation.exceptions.model import (
+    WorkstationException,
+    WorkstationExceptionStatus,
+)
+from schedule_manager.workstation.exceptions.schemas import (
+    WorkstationExceptionInput,
+)
+from schedule_manager.workstation.exceptions.service import (
+    WorkstationExceptionService,
+)
 from schedule_manager.workstation.schemas import WorkstationAdd
 from schedule_manager.workstation.service import WorkstationService
 from schedule_manager.workstation.workers.service import WorkerService
@@ -342,6 +355,141 @@ async def test_availability_update_waits_for_in_progress_appointment_scheduling(
             begin_at + timedelta(hours=1),
         )
     assert len(appointments) == 1
+
+
+@pytest.mark.anyio
+async def test_exception_create_waits_for_in_progress_appointment_scheduling(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
+    appointment_checked = asyncio.Event()
+    commit_appointment = asyncio.Event()
+    exception_backend_pid: asyncio.Future[int] = (
+        asyncio.get_running_loop().create_future()
+    )
+
+    async def create_and_hold_appointment() -> None:
+        async with context.sessions() as session:
+            result = await AppointmentService.create(
+                session,
+                AppointmentAdd(
+                    workstation_id=context.workstation_id,
+                    worker_id=context.worker_id,
+                    maker_id=context.maker_id,
+                    begin_at=begin_at,
+                    end_at=begin_at + timedelta(hours=1),
+                ),
+            )
+            if result != AppointmentCreateResult.CREATED:
+                raise AssertionError(f"Unexpected appointment result: {result}")
+            appointment_checked.set()
+            await commit_appointment.wait()
+            await session.commit()
+
+    async def create_closed_exception() -> None:
+        async with context.sessions() as session:
+            backend_pid = await session.scalar(select(func.pg_backend_pid()))
+            if backend_pid is None:
+                raise RuntimeError("PostgreSQL did not return a backend PID.")
+            exception_backend_pid.set_result(backend_pid)
+            await WorkstationExceptionService.create(
+                session,
+                context.workstation_id,
+                WorkstationExceptionInput(
+                    begin_at=begin_at,
+                    end_at=begin_at + timedelta(hours=1),
+                    status=WorkstationExceptionStatus.CLOSED,
+                ),
+                context.maker_id,
+            )
+            await session.commit()
+
+    async def wait_until_blocked(backend_pid: int) -> None:
+        deadline = asyncio.get_running_loop().time() + 5
+        while asyncio.get_running_loop().time() < deadline:
+            async with context.sessions() as monitor_session:
+                blockers = await monitor_session.scalar(
+                    select(func.pg_blocking_pids(backend_pid))
+                )
+            if blockers:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("Exception write did not wait for scheduling.")
+
+    appointment_task = asyncio.create_task(create_and_hold_appointment())
+    await asyncio.wait_for(appointment_checked.wait(), timeout=5)
+    exception_task = asyncio.create_task(create_closed_exception())
+
+    try:
+        backend_pid = await asyncio.wait_for(exception_backend_pid, timeout=5)
+        await wait_until_blocked(backend_pid)
+        assert not exception_task.done()
+    finally:
+        commit_appointment.set()
+
+    await asyncio.wait_for(
+        asyncio.gather(appointment_task, exception_task),
+        timeout=10,
+    )
+
+    async with context.sessions() as session:
+        exception = await session.scalar(
+            select(WorkstationException).where(
+                WorkstationException.workstation_id == context.workstation_id
+            )
+        )
+    assert exception is not None
+    assert exception.status == WorkstationExceptionStatus.CLOSED
+
+
+@pytest.mark.anyio
+async def test_concurrent_overlapping_exception_creates_keep_one_interval(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
+    barrier = asyncio.Barrier(CONCURRENT_REQUESTS + 1)
+
+    async def create_same_exception() -> tuple[bool, int]:
+        async with context.sessions() as session:
+            await barrier.wait()
+            backend_pid = await session.scalar(select(func.pg_backend_pid()))
+            if backend_pid is None:
+                raise RuntimeError("PostgreSQL did not return a backend PID.")
+            try:
+                await WorkstationExceptionService.create(
+                    session,
+                    context.workstation_id,
+                    WorkstationExceptionInput(
+                        begin_at=begin_at,
+                        end_at=begin_at + timedelta(hours=1),
+                        status=WorkstationExceptionStatus.OPEN,
+                    ),
+                    context.maker_id,
+                )
+            except WorkstationExceptionConflictError:
+                await session.commit()
+                return False, backend_pid
+            await session.commit()
+            return True, backend_pid
+
+    tasks = [
+        asyncio.create_task(create_same_exception())
+        for _ in range(CONCURRENT_REQUESTS)
+    ]
+    await barrier.wait()
+    outcomes = await asyncio.gather(*tasks)
+
+    assert sum(created for created, _ in outcomes) == 1
+    assert len({pid for _, pid in outcomes}) > 1
+    async with context.sessions() as session:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(WorkstationException)
+            .where(WorkstationException.workstation_id == context.workstation_id)
+        )
+    assert count == 1
 
 
 @pytest.mark.anyio
