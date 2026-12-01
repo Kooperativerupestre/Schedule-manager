@@ -22,7 +22,10 @@ from schedule_manager.settings import settings
 from schedule_manager.unit.schemas import UnitAdd
 from schedule_manager.unit.service import UnitService
 from schedule_manager.user.model import User
-from schedule_manager.workstation.appointments.model import Appointment
+from schedule_manager.workstation.appointments.model import (
+    Appointment,
+    AppointmentStatus,
+)
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
 )
@@ -490,6 +493,60 @@ async def test_concurrent_overlapping_exception_creates_keep_one_interval(
             .where(WorkstationException.workstation_id == context.workstation_id)
         )
     assert count == 1
+
+
+@pytest.mark.anyio
+async def test_cancel_reports_latest_status_after_concurrent_completion(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 2, 9, tzinfo=UTC)
+    async with context.sessions.begin() as session:
+        assert await AppointmentService.create(
+            session,
+            AppointmentAdd(
+                workstation_id=context.workstation_id,
+                worker_id=context.worker_id,
+                maker_id=context.maker_id,
+                begin_at=begin_at,
+                end_at=begin_at + timedelta(hours=1),
+            ),
+        )
+        appointment = await session.scalar(select(Appointment))
+        if appointment is None:
+            raise RuntimeError("Appointment was not persisted.")
+        appointment_id = appointment.id
+
+    async with context.sessions() as cancel_session:
+        stale_appointment = await cancel_session.scalar(
+            select(Appointment).where(Appointment.id == appointment_id)
+        )
+        if stale_appointment is None:
+            raise RuntimeError("Appointment was not persisted.")
+        assert stale_appointment.status == AppointmentStatus.PENDING
+
+        async with context.sessions() as complete_session:
+            complete_result = await AppointmentService.complete(
+                complete_session,
+                appointment_id,
+                context.maker_id,
+            )
+            await complete_session.commit()
+        assert complete_result == AppointmentActionResult.COMPLETED
+
+        cancel_result = await AppointmentService.cancel(
+            cancel_session,
+            appointment_id,
+            context.maker_id,
+        )
+        await cancel_session.commit()
+
+    assert cancel_result == AppointmentActionResult.ALREADY_COMPLETED
+    async with context.sessions() as session:
+        status = await session.scalar(
+            select(Appointment.status).where(Appointment.id == appointment_id)
+        )
+    assert status == AppointmentStatus.SUCCESSFUL
 
 
 @pytest.mark.anyio

@@ -35,6 +35,15 @@ class AppointmentRepository:
         )
 
     @staticmethod
+    async def get_status(
+        session: AsyncSession,
+        appointment_id: UUID,
+    ) -> AppointmentStatus | None:
+        return await session.scalar(
+            select(Appointment.status).where(Appointment.id == appointment_id)
+        )
+
+    @staticmethod
     async def get_in_range(
         session: AsyncSession,
         workstation_id: UUID,
@@ -240,6 +249,7 @@ class AppointmentRepository:
             )
             .values(status=status)
             .returning(Appointment.id)
+            .execution_options(synchronize_session="fetch")
         )
         result = await session.execute(statement)
         return result.scalar_one_or_none() is not None

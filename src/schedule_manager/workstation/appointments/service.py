@@ -181,11 +181,14 @@ class AppointmentService:
             status,
         ):
             return success_result
-        appointment = await AppointmentRepository.get(session, appointment_id)
-        if appointment is None:
+        current_status = await AppointmentRepository.get_status(
+            session,
+            appointment_id,
+        )
+        if current_status is None:
             return AppointmentActionResult.NOT_FOUND
-        if appointment.status == AppointmentStatus.CANCELLED:
+        if current_status == AppointmentStatus.CANCELLED:
             return AppointmentActionResult.ALREADY_CANCELLED
-        if appointment.status == AppointmentStatus.SUCCESSFUL:
+        if current_status == AppointmentStatus.SUCCESSFUL:
             return AppointmentActionResult.ALREADY_COMPLETED
         raise RuntimeError("Appointment status transition failed unexpectedly.")
