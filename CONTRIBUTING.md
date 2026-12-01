@@ -29,6 +29,8 @@ Use the following types to categorize your commits:
 
 - **build**: Use exclusively for changes in build.
 
+- **merge**: Use for merging changes from a pull request.
+
 ---
 
 ## Commit Guidelines
