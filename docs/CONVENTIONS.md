@@ -42,6 +42,7 @@ Give a subdomain its own package and the layers it needs instead of placing its 
 
 - Treat an applied migration as immutable. Add a new incremental migration for schema changes that must reach databases where earlier revisions are already recorded.
 - Editing an old migration is appropriate only when it has not been applied in any environment that must be supported. When a schema change needs both a fresh-install definition and an upgrade path, keep the initial schema accurate and make the later migration safe for already-migrated databases.
+- Container startup applies pending migrations with `alembic upgrade head` before starting the application process.
 
 ## Units and memberships
 

@@ -7,6 +7,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist;")
+
     op.execute("""
         CREATE TABLE users (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

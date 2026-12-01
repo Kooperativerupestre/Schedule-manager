@@ -16,12 +16,16 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
 COPY tests ./tests
+COPY docker/app-entrypoint.sh /usr/local/bin/app-entrypoint
+
+RUN chmod +x /usr/local/bin/app-entrypoint
 
 # Development stage (includes dev dependencies for linting, typing, and testing)
 FROM base AS dev
 COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node
 RUN uv sync --frozen
 ENV PATH="/app/.venv/bin:$PATH"
+ENTRYPOINT ["app-entrypoint"]
 CMD ["fastapi", "run", "src/schedule_manager/main.py", "--port", "8000", "--host", "0.0.0.0"]
 
 # Production stage (only production dependencies)
@@ -29,4 +33,5 @@ FROM base AS prod
 RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
+ENTRYPOINT ["app-entrypoint"]
 CMD ["fastapi", "run", "src/schedule_manager/main.py", "--port", "8000", "--host", "0.0.0.0"]
