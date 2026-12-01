@@ -12,7 +12,7 @@ dependencies = [
     "alembic>=1.20.1",
     "pydantic-settings>=2.16.2",
     "fastapi[standard]>=0.165.0",
-    "email-validator>=2.3.0",
+    "email-validator>=2.4.0",
     "argon2-cffi>=25.1.0",
 ]
 
