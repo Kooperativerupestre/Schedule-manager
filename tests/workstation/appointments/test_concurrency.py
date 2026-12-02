@@ -101,7 +101,11 @@ async def appointment_concurrency_context() -> AsyncIterator[
             )
             unit_id = await UnitService.create(
                 session,
-                UnitAdd(name="Appointment concurrency unit", business_id=business_id),
+                UnitAdd(
+                    name="Appointment concurrency unit",
+                    business_id=business_id,
+                    timezone="America/Sao_Paulo",
+                ),
                 maker.id,
             )
             assert await UnitService.assign_owner(

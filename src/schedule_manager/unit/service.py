@@ -1,18 +1,29 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.business.repository import BusinessRepository
+from schedule_manager.core.timezones import convert_utc_to_timezone
 from schedule_manager.unit.errors import UnitForbiddenError, UnitNotFoundError
 from schedule_manager.unit.memberships.repository import (
     UnitMembershipRepository,
 )
+from schedule_manager.unit.model import Unit
 from schedule_manager.unit.repository import UnitRepository
 from schedule_manager.unit.schema_translator import UnitSchemaTranslator
 from schedule_manager.unit.schemas import UnitAdd, UnitResponse
 
 
 class UnitService:
+    @staticmethod
+    def convert_utc_to_unit_timezone(
+        utc_datetime: datetime,
+        unit: Unit,
+    ) -> datetime:
+        """Return a UTC instant represented in this unit's local timezone."""
+        return convert_utc_to_timezone(utc_datetime, unit.timezone)
+
     @staticmethod
     async def get(
         session: AsyncSession,

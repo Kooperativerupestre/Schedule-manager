@@ -38,7 +38,11 @@ async def unit_context(
     )
     unit_id = await UnitService.create(
         test_session,
-        UnitAdd(name="Example unit", business_id=business_id),
+        UnitAdd(
+            name="Example unit",
+            business_id=business_id,
+            timezone="America/Sao_Paulo",
+        ),
         creator.id,
     )
     assert await UnitService.assign_owner(

@@ -1,6 +1,9 @@
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.business.memberships.model import BusinessMember
@@ -11,12 +14,42 @@ from schedule_manager.unit.errors import UnitForbiddenError
 from schedule_manager.unit.memberships.repository import (
     UnitMembershipRepository,
 )
+from schedule_manager.unit.model import Unit
 from schedule_manager.unit.repository import UnitRepository
 from schedule_manager.unit.schemas import UnitAdd
 from schedule_manager.unit.service import UnitService
 from schedule_manager.user.model import User
 
 from .conftest import UnitContext
+
+
+def test_unit_timezone_is_required_and_must_be_a_known_iana_timezone() -> None:
+    business_id = uuid4()
+
+    with pytest.raises(ValidationError):
+        UnitAdd.model_validate(
+            {"name": "Example unit", "business_id": business_id}
+        )
+
+    with pytest.raises(ValidationError):
+        UnitAdd(
+            name="Example unit",
+            business_id=business_id,
+            timezone="Not/A_Timezone",
+        )
+
+
+def test_unit_service_converts_utc_using_the_units_timezone() -> None:
+    unit = Unit(
+        name="Example unit",
+        business_id=uuid4(),
+        timezone="America/Sao_Paulo",
+    )
+    utc_datetime = datetime(2026, 1, 1, 2, tzinfo=UTC)
+
+    local_datetime = UnitService.convert_utc_to_unit_timezone(utc_datetime, unit)
+
+    assert local_datetime.isoformat() == "2025-12-31T23:00:00-03:00"
 
 
 @pytest.mark.anyio
@@ -33,13 +66,18 @@ async def test_business_owner_can_create_unit_and_joins_it(
 
     unit_id = await UnitService.create(
         test_session,
-        UnitAdd(name="Example unit", business_id=business_id),
+        UnitAdd(
+            name="Example unit",
+            business_id=business_id,
+            timezone="America/Sao_Paulo",
+        ),
         creator.id,
     )
     unit = await UnitService.get(test_session, unit_id, creator.id)
 
     assert unit.id == unit_id
     assert unit.business_id == business_id
+    assert unit.timezone == "America/Sao_Paulo"
     assert not await UnitRepository.is_owner(test_session, unit_id, creator.id)
 
 
@@ -131,7 +169,11 @@ async def test_non_owner_cannot_create_unit(
     with pytest.raises(UnitForbiddenError):
         await UnitService.create(
             test_session,
-            UnitAdd(name="Example unit", business_id=business_id),
+            UnitAdd(
+                name="Example unit",
+                business_id=business_id,
+                timezone="America/Sao_Paulo",
+            ),
             non_owner.id,
         )
 

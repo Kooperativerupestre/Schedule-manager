@@ -60,7 +60,11 @@ async def concurrent_unit_membership_context() -> AsyncIterator[
             )
             unit_id = await UnitService.create(
                 session,
-                UnitAdd(name="Concurrency unit", business_id=business_id),
+                UnitAdd(
+                    name="Concurrency unit",
+                    business_id=business_id,
+                    timezone="America/Sao_Paulo",
+                ),
                 creator.id,
             )
             context = ConcurrentUnitMembershipContext(

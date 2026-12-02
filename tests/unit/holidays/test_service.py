@@ -102,7 +102,11 @@ async def test_holiday_range_can_cross_years_and_is_scoped_to_unit(
 
     other_unit_id = await UnitService.create(
         test_session,
-        UnitAdd(name="Second unit", business_id=unit_context.business_id),
+        UnitAdd(
+            name="Second unit",
+            business_id=unit_context.business_id,
+            timezone="America/Sao_Paulo",
+        ),
         unit_context.creator.id,
     )
     assert await UnitService.assign_owner(

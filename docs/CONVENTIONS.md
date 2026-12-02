@@ -43,10 +43,13 @@ Give a subdomain its own package and the layers it needs instead of placing its 
 - Treat an applied migration as immutable. Add a new incremental migration for schema changes that must reach databases where earlier revisions are already recorded.
 - Editing an old migration is appropriate only when it has not been applied in any environment that must be supported. When a schema change needs both a fresh-install definition and an upgrade path, keep the initial schema accurate and make the later migration safe for already-migrated databases.
 - Container startup applies pending migrations with `alembic upgrade head` before starting the application process.
+- The consolidated database schema snapshot is recorded at revision `0000010` in [DATABASE_SCHEMA](DATABASE_SCHEMA.md).
 
 ## Units and memberships
 
 A unit is a child of a business and stores its own identity and business association. Unit membership and unit ownership are distinct associations with their own persistence and rules; do not fold either into the unit's identity or treat membership as ownership.
+
+Every unit requires a valid IANA timezone identifier, such as `America/Sao_Paulo`. Store instants as UTC `TIMESTAMPTZ`; use `core.timezones.convert_utc_to_timezone` to represent an instant in the unit's timezone, called by `UnitService.convert_utc_to_unit_timezone`.
 
 Unit holiday CRUD authorization and range behavior are documented in [HOLIDAYS](HOLIDAYS.md).
 

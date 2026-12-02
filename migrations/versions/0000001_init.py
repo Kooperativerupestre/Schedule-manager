@@ -53,6 +53,7 @@ def upgrade() -> None:
         CREATE TABLE units (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             name TEXT NOT NULL,
+            timezone TEXT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             business_id UUID NOT NULL
                 REFERENCES businesses(id) ON DELETE CASCADE
