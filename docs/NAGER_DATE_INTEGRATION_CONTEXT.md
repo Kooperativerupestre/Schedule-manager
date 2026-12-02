@@ -52,9 +52,10 @@ Relevant files:
 - `docs/DATABASE_SCHEMA.md`
 - `docs/HOLIDAYS.md`
 
-There is currently **no** `external_source_api/` package. As the first
-integration setup step, `httpx` has been added as a direct dependency in
-`pyproject.toml`; the client implementation is not part of that step.
+There is currently **no** `external_source_api/` package. The two requested
+integration setup steps are complete: `httpx` is a direct dependency, and
+`Settings` exposes the Nager.Date v4 base URL and positive timeout from
+environment configuration. The client implementation remains pending.
 
 ## Nager.Date v4 contract observed
 
