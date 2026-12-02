@@ -52,8 +52,9 @@ Relevant files:
 - `docs/DATABASE_SCHEMA.md`
 - `docs/HOLIDAYS.md`
 
-There is currently **no** `external_source_api/` package or direct HTTP-client
-dependency in `pyproject.toml`.
+There is currently **no** `external_source_api/` package. As the first
+integration setup step, `httpx` has been added as a direct dependency in
+`pyproject.toml`; the client implementation is not part of that step.
 
 ## Nager.Date v4 contract observed
 
