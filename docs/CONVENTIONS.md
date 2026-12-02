@@ -48,6 +48,8 @@ Give a subdomain its own package and the layers it needs instead of placing its 
 
 A unit is a child of a business and stores its own identity and business association. Unit membership and unit ownership are distinct associations with their own persistence and rules; do not fold either into the unit's identity or treat membership as ownership.
 
+Unit holiday CRUD authorization and range behavior are documented in [HOLIDAYS](HOLIDAYS.md).
+
 Business owners manage unit creation and deletion and are the only users who can grant or revoke unit ownership. A user must already be a unit member to become a unit owner. The creator becomes a unit member, but is not made a unit owner automatically.
 
 Unit owners manage unit memberships but cannot grant or revoke ownership. Members can read unit and membership details; only unit owners can add or remove members. A member who is still a unit owner cannot have their membership removed until a business owner revokes that ownership. Deleting a unit also removes its memberships and ownership records.

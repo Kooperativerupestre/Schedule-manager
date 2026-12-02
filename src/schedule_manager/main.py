@@ -6,6 +6,7 @@ from schedule_manager.business.memberships.router import (
 )
 from schedule_manager.business.router import router as business_router
 from schedule_manager.core.exception_handlers import register_exception_handlers
+from schedule_manager.unit.holidays.router import router as unit_holidays_router
 from schedule_manager.unit.memberships.router import (
     router as unit_memberships_router,
 )
@@ -34,6 +35,7 @@ app.include_router(business_router)
 app.include_router(business_memberships_router)
 app.include_router(unit_router)
 app.include_router(unit_memberships_router)
+app.include_router(unit_holidays_router)
 app.include_router(workstation_router)
 app.include_router(workers_router)
 app.include_router(appointments_router)
