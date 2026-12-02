@@ -17,4 +17,8 @@ The API is available at `/units/{unit_id}/holidays`:
 - `POST` creates a holiday; `PUT /{holiday_id}` updates it.
 - `DELETE /{holiday_id}` removes it.
 
-This CRUD is independent of schedules and does not affect schedule behavior.
+Unit holidays apply to appointment scheduling at every workstation in the
+unit. An overlapping appointment is unavailable unless an open workstation
+exception covers the holiday-overlapping portion; closed exceptions continue
+to prohibit appointments. See [APPOINTMENTS](APPOINTMENTS.md) for scheduling
+and concurrency behavior.

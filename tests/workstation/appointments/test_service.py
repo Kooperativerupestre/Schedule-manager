@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
+from schedule_manager.unit.holidays.schemas import HolidayInput
+from schedule_manager.unit.holidays.service import HolidayService
 from schedule_manager.workstation.appointments.model import (
     Appointment,
     AppointmentStatus,
@@ -366,6 +368,166 @@ async def test_open_exception_allows_scheduling_without_weekly_availability(
             unit_context.creator.id,
             open_start,
             open_end,
+        ),
+    ) == AppointmentCreateResult.CREATED
+
+
+@pytest.mark.anyio
+async def test_unit_holiday_blocks_appointments_across_workstations(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    holiday_begin = datetime(2030, 1, 1, 17, tzinfo=UTC)
+    holiday_end = datetime(2030, 1, 2, 12, tzinfo=UTC)
+    await HolidayService.create(
+        test_session,
+        unit_context.unit_id,
+        HolidayInput(
+            name="Unit holiday",
+            begin_at=holiday_begin,
+            end_at=holiday_end,
+        ),
+        unit_context.creator.id,
+    )
+
+    second_workstation_id = await WorkstationService.create(
+        test_session,
+        WorkstationAdd(name="Second workstation", unit_id=unit_context.unit_id),
+        unit_context.creator.id,
+    )
+    await WorkstationAvailabilityService.create(
+        test_session,
+        second_workstation_id,
+        WeeklyTimeRange(
+            weekday=Weekday.TUESDAY,
+            start_time=time(8),
+            end_time=time(20),
+        ),
+        unit_context.creator.id,
+    )
+    begin_at = datetime(2030, 1, 1, 16, tzinfo=UTC)
+    end_at = datetime(2030, 1, 1, 19, tzinfo=UTC)
+
+    assert not await WorkstationService.can_schedule(
+        test_session,
+        workstation_id,
+        begin_at,
+        end_at,
+    )
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            begin_at,
+            end_at,
+        ),
+    ) == AppointmentCreateResult.NO_AVAILABLE_HOURS
+    assert not await WorkstationService.can_schedule(
+        test_session,
+        second_workstation_id,
+        begin_at,
+        end_at,
+    )
+
+
+@pytest.mark.anyio
+async def test_open_exception_overrides_overlapping_unit_holiday(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    await HolidayService.create(
+        test_session,
+        unit_context.unit_id,
+        HolidayInput(
+            name="Unit holiday",
+            begin_at=datetime(2030, 1, 1, 17, tzinfo=UTC),
+            end_at=datetime(2030, 1, 2, 12, tzinfo=UTC),
+        ),
+        unit_context.creator.id,
+    )
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=datetime(2030, 1, 1, 15, tzinfo=UTC),
+            end_at=datetime(2030, 1, 1, 20, tzinfo=UTC),
+            status=WorkstationExceptionStatus.OPEN,
+        ),
+        unit_context.creator.id,
+    )
+    begin_at = datetime(2030, 1, 1, 16, tzinfo=UTC)
+    end_at = datetime(2030, 1, 1, 19, tzinfo=UTC)
+
+    assert await WorkstationService.can_schedule(
+        test_session,
+        workstation_id,
+        begin_at,
+        end_at,
+    )
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            begin_at,
+            end_at,
+        ),
+    ) == AppointmentCreateResult.CREATED
+
+
+@pytest.mark.anyio
+async def test_open_exception_overrides_only_its_overlapping_holiday_segment(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+    appointment_worker_id: UUID,
+) -> None:
+    holiday_begin = datetime(2030, 1, 1, 17, tzinfo=UTC)
+    holiday_end = datetime(2030, 1, 1, 18, 30, tzinfo=UTC)
+    await HolidayService.create(
+        test_session,
+        unit_context.unit_id,
+        HolidayInput(
+            name="Unit holiday",
+            begin_at=holiday_begin,
+            end_at=holiday_end,
+        ),
+        unit_context.creator.id,
+    )
+    await WorkstationExceptionService.create(
+        test_session,
+        workstation_id,
+        WorkstationExceptionInput(
+            begin_at=holiday_begin,
+            end_at=holiday_end,
+            status=WorkstationExceptionStatus.OPEN,
+        ),
+        unit_context.creator.id,
+    )
+    begin_at = datetime(2030, 1, 1, 16, tzinfo=UTC)
+    end_at = datetime(2030, 1, 1, 19, tzinfo=UTC)
+
+    assert await WorkstationService.can_schedule(
+        test_session,
+        workstation_id,
+        begin_at,
+        end_at,
+    )
+    assert await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            appointment_worker_id,
+            unit_context.creator.id,
+            begin_at,
+            end_at,
         ),
     ) == AppointmentCreateResult.CREATED
 

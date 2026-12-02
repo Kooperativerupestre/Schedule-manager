@@ -6,6 +6,8 @@ from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from schedule_manager.unit.holidays.model import Holiday
+from schedule_manager.unit.repository import UnitRepository
 from schedule_manager.workstation.appointments.model import (
     Appointment,
     AppointmentStatus,
@@ -84,13 +86,23 @@ class AppointmentRepository:
     ) -> AppointmentSchedulingConflict:
         """Check effective hours while coordinating schedule mutations.
 
-        The workstation row serializes this check with availability and
-        exception writes, including inserts where no schedule row exists yet.
-        Closed exceptions override weekly hours. Open exceptions provide
-        coverage themselves and extend a weekly interval when their ranges
-        touch or overlap, so any positive gap remains unavailable.
+        The unit row serializes this check with holiday writes, and the
+        workstation row does the same for availability and exception writes.
+        Closed exceptions override weekly hours and holidays. Open exceptions
+        override holidays for the parts of a booking they cover.
         Appointment overlaps are left to the exclusion constraint on insert.
         """
+        workstation = await WorkstationRepository.get(
+            session,
+            workstation_id,
+        )
+        if workstation is None:
+            return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+        if (
+            await UnitRepository.get_for_update(session, workstation.unit_id)
+            is None
+        ):
+            return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
         workstation = await WorkstationRepository.get_for_update(
             session,
             workstation_id,
@@ -145,6 +157,26 @@ class AppointmentRepository:
         ):
             return AppointmentSchedulingConflict.OK
 
+        holiday_periods = await session.scalars(
+            select(Holiday.period).where(
+                Holiday.unit_id == workstation.unit_id,
+                Holiday.period.op("&&")(period),
+            )
+        )
+        for holiday_period in holiday_periods:
+            holiday_begin = holiday_period.lower
+            holiday_end = holiday_period.upper
+            if holiday_begin is None or holiday_end is None:
+                raise ValueError("Holiday periods must be finite.")
+            overlap_begin = max(begin_at, holiday_begin.astimezone(UTC))
+            overlap_end = min(end_at, holiday_end.astimezone(UTC))
+            if not AppointmentRepository._is_covered_by_intervals(
+                overlap_begin,
+                overlap_end,
+                open_exception_ranges,
+            ):
+                return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+
         if begin_at.date() != end_at.date():
             return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
 
@@ -197,6 +229,23 @@ class AppointmentRepository:
                 return AppointmentSchedulingConflict.OK
 
         return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
+
+    @staticmethod
+    def _is_covered_by_intervals(
+        begin_at: datetime,
+        end_at: datetime,
+        intervals: list[tuple[datetime, datetime]],
+    ) -> bool:
+        cursor = begin_at
+        for interval_begin, interval_end in sorted(intervals):
+            if interval_end <= cursor:
+                continue
+            if interval_begin > cursor:
+                return False
+            cursor = max(cursor, interval_end)
+            if cursor >= end_at:
+                return True
+        return False
 
     @staticmethod
     async def create(

@@ -13,6 +13,15 @@ class UnitRepository:
         return await session.scalar(select(Unit).where(Unit.id == unit_id))
 
     @staticmethod
+    async def get_for_update(
+        session: AsyncSession,
+        unit_id: UUID,
+    ) -> Unit | None:
+        return await session.scalar(
+            select(Unit).where(Unit.id == unit_id).with_for_update()
+        )
+
+    @staticmethod
     async def create(session: AsyncSession, unit: Unit) -> Unit:
         session.add(unit)
         await session.flush()

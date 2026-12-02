@@ -16,7 +16,7 @@ from schedule_manager.unit.repository import UnitRepository
 
 
 class HolidayService:
-    """Holiday reads are public; only owners may create, update, or delete."""
+    """Authenticated users may read holidays; only owners may manage them."""
 
     @staticmethod
     async def create(
@@ -98,6 +98,7 @@ class HolidayService:
         unit_id: UUID,
         requester_id: UUID,
     ) -> None:
-        await HolidayService._require_unit(session, unit_id)
+        if await UnitRepository.get_for_update(session, unit_id) is None:
+            raise UnitNotFoundError("Unit not found.")
         if not await UnitRepository.is_owner(session, unit_id, requester_id):
             raise UnitForbiddenError("Only a unit owner can manage holidays.")

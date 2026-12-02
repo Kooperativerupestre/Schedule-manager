@@ -19,6 +19,8 @@ from schedule_manager.business.schemas import BusinessAdd
 from schedule_manager.business.service import BusinessService
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.settings import settings
+from schedule_manager.unit.holidays.schemas import HolidayInput
+from schedule_manager.unit.holidays.service import HolidayService
 from schedule_manager.unit.schemas import UnitAdd
 from schedule_manager.unit.service import UnitService
 from schedule_manager.user.model import User
@@ -62,6 +64,7 @@ class AppointmentConcurrencyContext:
     engine: AsyncEngine
     sessions: async_sessionmaker[AsyncSession]
     business_id: UUID
+    unit_id: UUID
     workstation_id: UUID
     maker_id: UUID
     worker_id: UUID
@@ -145,6 +148,7 @@ async def appointment_concurrency_context() -> AsyncIterator[
                 engine=engine,
                 sessions=sessions,
                 business_id=business_id,
+                unit_id=unit_id,
                 workstation_id=workstation_id,
                 maker_id=maker.id,
                 worker_id=worker_id,
@@ -262,6 +266,144 @@ async def test_simultaneous_non_overlapping_appointments_all_succeed(
             begin_at + timedelta(hours=6),
         )
     assert len(appointments) == CONCURRENT_REQUESTS
+
+
+@pytest.mark.anyio
+async def test_simultaneous_appointments_are_blocked_by_unit_holiday(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
+    async with context.sessions.begin() as session:
+        await HolidayService.create(
+            session,
+            context.unit_id,
+            HolidayInput(
+                name="Unit holiday",
+                begin_at=begin_at,
+                end_at=begin_at + timedelta(hours=1),
+            ),
+            context.maker_id,
+        )
+
+    barrier = asyncio.Barrier(CONCURRENT_REQUESTS + 1)
+
+    async def create_during_holiday() -> tuple[AppointmentCreateResult, int]:
+        async with context.sessions() as session:
+            await barrier.wait()
+            backend_pid = await session.scalar(select(func.pg_backend_pid()))
+            if backend_pid is None:
+                raise RuntimeError("PostgreSQL did not return a backend PID.")
+            result = await AppointmentService.create(
+                session,
+                AppointmentAdd(
+                    workstation_id=context.workstation_id,
+                    worker_id=context.worker_id,
+                    maker_id=context.maker_id,
+                    begin_at=begin_at,
+                    end_at=begin_at + timedelta(hours=1),
+                ),
+            )
+            await session.commit()
+            return result, backend_pid
+
+    tasks = [
+        asyncio.create_task(create_during_holiday())
+        for _ in range(CONCURRENT_REQUESTS)
+    ]
+    await barrier.wait()
+    outcomes = await asyncio.gather(*tasks)
+
+    assert all(
+        result == AppointmentCreateResult.NO_AVAILABLE_HOURS
+        for result, _ in outcomes
+    )
+    assert len({pid for _, pid in outcomes}) > 1
+    async with context.sessions() as session:
+        appointment_count = await session.scalar(
+            select(func.count())
+            .select_from(Appointment)
+            .where(Appointment.workstation_id == context.workstation_id)
+        )
+    assert appointment_count == 0
+
+
+@pytest.mark.anyio
+async def test_appointment_waits_for_in_progress_unit_holiday_creation(
+    appointment_concurrency_context: AppointmentConcurrencyContext,
+) -> None:
+    context = appointment_concurrency_context
+    begin_at = datetime(2030, 1, 1, 9, tzinfo=UTC)
+    holiday_created = asyncio.Event()
+    commit_holiday = asyncio.Event()
+    appointment_backend_pid: asyncio.Future[int] = (
+        asyncio.get_running_loop().create_future()
+    )
+
+    async def create_and_hold_holiday() -> None:
+        async with context.sessions() as session:
+            await HolidayService.create(
+                session,
+                context.unit_id,
+                HolidayInput(
+                    name="Unit holiday",
+                    begin_at=begin_at,
+                    end_at=begin_at + timedelta(hours=1),
+                ),
+                context.maker_id,
+            )
+            holiday_created.set()
+            await commit_holiday.wait()
+            await session.commit()
+
+    async def create_appointment() -> AppointmentCreateResult:
+        await holiday_created.wait()
+        async with context.sessions() as session:
+            backend_pid = await session.scalar(select(func.pg_backend_pid()))
+            if backend_pid is None:
+                raise RuntimeError("PostgreSQL did not return a backend PID.")
+            appointment_backend_pid.set_result(backend_pid)
+            result = await AppointmentService.create(
+                session,
+                AppointmentAdd(
+                    workstation_id=context.workstation_id,
+                    worker_id=context.worker_id,
+                    maker_id=context.maker_id,
+                    begin_at=begin_at,
+                    end_at=begin_at + timedelta(hours=1),
+                ),
+            )
+            await session.commit()
+            return result
+
+    async def wait_until_blocked(backend_pid: int) -> None:
+        deadline = asyncio.get_running_loop().time() + 5
+        while asyncio.get_running_loop().time() < deadline:
+            async with context.sessions() as monitor_session:
+                blockers = await monitor_session.scalar(
+                    select(func.pg_blocking_pids(backend_pid))
+                )
+            if blockers:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("Appointment scheduling did not wait for the holiday.")
+
+    holiday_task = asyncio.create_task(create_and_hold_holiday())
+    await asyncio.wait_for(holiday_created.wait(), timeout=5)
+    appointment_task = asyncio.create_task(create_appointment())
+
+    try:
+        backend_pid = await asyncio.wait_for(appointment_backend_pid, timeout=5)
+        await wait_until_blocked(backend_pid)
+        assert not appointment_task.done()
+    finally:
+        commit_holiday.set()
+
+    await asyncio.wait_for(
+        asyncio.gather(holiday_task, appointment_task),
+        timeout=10,
+    )
+    assert appointment_task.result() == AppointmentCreateResult.NO_AVAILABLE_HOURS
 
 
 @pytest.mark.anyio

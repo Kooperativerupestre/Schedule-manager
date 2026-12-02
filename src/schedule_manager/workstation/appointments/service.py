@@ -83,6 +83,8 @@ class AppointmentService:
     ) -> AppointmentCreateResult:
         """Check weekly hours under lock and let the database arbitrate overlap.
 
+        Unit holidays make overlapping periods unavailable unless an open
+        workstation exception covers the holiday-overlapping portion.
         The composite database foreign key validates worker existence and
         workstation ownership atomically during insertion. No appointment
         overlap query is run before insertion; its exclusion constraint is the
