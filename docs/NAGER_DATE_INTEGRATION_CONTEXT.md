@@ -89,25 +89,28 @@ response contract, show the user this mismatch and ask what should be
 preserved. Do not silently drop provider fields or add fields/migrations on
 their behalf.
 
-Other choices to clarify rather than assume:
+Resolved decisions:
 
-1. Which countries should be present in our enum, and what public enum values
-   should callers use? The provider uses ISO alpha-2 codes, but an internal
-   enum-to-provider mapping is required.
-2. Should an external-source result be a separate application DTO, or should
-   it be adapted into the existing persisted `HolidayResponse`? The latter
-   requires a unit, local identity, and interval that the provider does not
-   return.
-3. Should the integration be only an internal provider client/service, or
-   should it expose a new endpoint in this application's API? The existing
-   CRUD endpoint is database-backed; do not repurpose it without confirmation.
-4. How should a provider calendar date map to a unit-local all-day interval?
-   A likely mapping is local midnight at the start of the date through local
-   midnight at the next date, then converted to UTC with `[)` bounds. This
-   requires the unit's IANA timezone and careful DST handling; confirm the
-   intended behavior before implementing it.
-5. If subdivisions or holiday types are retained, clarify whether filtering or
-   selection by those values is in scope.
+1. The initial public enum will contain Brazil (`BR`), the United States
+   (`US`), and Germany (`DE`). The enum is application-owned and must map
+   explicitly to Nager.Date's ISO 3166-1 alpha-2 country codes.
+2. External-source results will use a separate application DTO rather than
+   `HolidayResponse`. The DTO is not a persisted holiday and does not require
+   a local UUID or `unit_id`.
+3. The integration will initially be an internal provider client/service,
+   without a new public HTTP endpoint.
+4. If an external holiday is persisted later, a provider calendar date should
+   become an all-day interval for the unit: local midnight at the start of the
+   date through local midnight on the following date, normalized to UTC.
+
+Choices still to clarify:
+
+1. Whether `nationalHoliday`, `subdivisionCodes`, and `holidayTypes` should
+   remain in the external DTO and how they should be used. This decision is
+   separate from the country enum and initial integration.
+2. Whether subdivision filtering or filtering by holiday type is in scope.
+3. Whether persistence and import/sync behavior will be added in a later phase,
+   and, if so, which operation owns merging and conflict handling.
 
 ## Suggested implementation sequence after clarification
 
