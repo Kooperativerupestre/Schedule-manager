@@ -79,6 +79,11 @@ Reference: [Nager.Date API documentation](https://date.nager.at/Api). Verify the
 current v4 contract and supported countries before implementation; do not use
 v3 endpoints or response shapes.
 
+The initial transport DTO mirrors all six documented response fields, keeping
+the provider's country code as a string and preserving each field for
+field-by-field review. This does not decide which metadata belongs in a later
+application-level result contract.
+
 ## Gaps requiring user input
 
 The local model cannot represent all documented v4 response data. In
@@ -107,9 +112,9 @@ Resolved decisions:
 
 Choices still to clarify:
 
-1. Whether `nationalHoliday`, `subdivisionCodes`, and `holidayTypes` should
-   remain in the external DTO and how they should be used. This decision is
-   separate from the country enum and initial integration.
+1. Which provider metadata fields should remain in the final application-level
+   result contract and how they should be used. The transport DTO currently
+   preserves all documented fields so they can be reviewed individually.
 2. Whether subdivision filtering or filtering by holiday type is in scope.
 3. Whether persistence and import/sync behavior will be added in a later phase,
    and, if so, which operation owns merging and conflict handling.
