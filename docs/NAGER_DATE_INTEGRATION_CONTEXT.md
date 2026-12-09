@@ -65,9 +65,13 @@ focused parser tests. The Nager.Date country enum is implemented in
 `src/schedule_manager/core/countries.py` and tested in
 `tests/core/test_countries.py`. Units now require a country code from this
 enum; it is stored as `VARCHAR(2)` rather than a PostgreSQL enum, so extending
-the application enum does not require changing the database type. Holidays
-inherit their country through their owning unit and do not duplicate it. The
-two integration setup steps are complete:
+the application enum does not require changing the database type. A holiday
+already belongs to one unit through `unit_id`, so its country is obtained from
+that unit. Keeping a second country column on holidays would duplicate the
+same fact and allow it to disagree with the owning unit. The country is
+therefore stored only on units and passed explicitly to the provider client.
+The same rationale is recorded in migration `0000011`. The two integration
+setup steps are complete:
 `httpx` is a direct dependency, and `Settings` exposes the Nager.Date v4 base
 URL and positive timeout from environment configuration.
 
