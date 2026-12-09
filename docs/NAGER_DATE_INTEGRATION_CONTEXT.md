@@ -63,7 +63,11 @@ The `external_source_api/` package exists. Its initial transport DTO and JSON
 parsers are implemented in `schemas.py` and `schema_translator.py`, with
 focused parser tests. The Nager.Date country enum is implemented in
 `src/schedule_manager/core/countries.py` and tested in
-`tests/core/test_countries.py`. The two integration setup steps are complete:
+`tests/core/test_countries.py`. Units now require a country code from this
+enum; it is stored as `VARCHAR(2)` rather than a PostgreSQL enum, so extending
+the application enum does not require changing the database type. Holidays
+inherit their country through their owning unit and do not duplicate it. The
+two integration setup steps are complete:
 `httpx` is a direct dependency, and `Settings` exposes the Nager.Date v4 base
 URL and positive timeout from environment configuration.
 

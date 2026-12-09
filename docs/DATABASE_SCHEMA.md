@@ -1,7 +1,7 @@
-# Database schema snapshot recorded at migration `0000010`
+# Database schema snapshot recorded at migration `0000011`
 
 This document records the PostgreSQL schema as it stood immediately after
-applying migrations `0000001` through `0000010`. It is a versioned snapshot,
+applying migrations `0000001` through `0000011`. It is a versioned snapshot,
 not a description of future revisions; a later schema change should add a new
 snapshot or explicitly update this one to the new revision.
 
@@ -47,6 +47,8 @@ Timestamp columns are `TIMESTAMPTZ`; range columns are `TSTZRANGE`.
 
 - `id UUID NOT NULL PRIMARY KEY`
 - `name TEXT NOT NULL`
+- `country_code VARCHAR(2) NOT NULL` — ISO 3166-1 alpha-2 country code,
+  validated against the application's `Country` enum.
 - `timezone TEXT NOT NULL` — the application validates this as an IANA timezone
   identifier, such as `America/Sao_Paulo`; check constraint
   `valid_unit_timezone` rejects blank values.
@@ -54,8 +56,12 @@ Timestamp columns are `TIMESTAMPTZ`; range columns are `TSTZRANGE`.
 - `business_id UUID NOT NULL` — FK to `businesses.id`, `ON DELETE CASCADE`.
 
 Migration `0000010` fills any pre-existing null timezone with `UTC` before
-enforcing `NOT NULL`. New units must provide a timezone; the application does
-not apply a default.
+enforcing `NOT NULL`. Migration `0000011` adds the required country code as
+`VARCHAR(2)`, not a PostgreSQL enum, so adding countries does not require
+changing the database type. Since the units table was empty, migration
+`0000011` does not backfill a country code; existing rows must be assigned a
+country before applying it. New units must provide both timezone and country
+code; the application does not apply defaults.
 
 ### `unit_members`
 
