@@ -31,18 +31,22 @@ def test_unit_timezone_is_required_and_must_be_a_known_iana_timezone() -> None:
         UnitAdd.model_validate({"name": "Example unit", "business_id": business_id})
 
     with pytest.raises(ValidationError):
-        UnitAdd(
-            name="Example unit",
-            business_id=business_id,
-            timezone="America/Sao_Paulo",
+        UnitAdd.model_validate(
+            {
+                "name": "Example unit",
+                "business_id": business_id,
+                "timezone": "America/Sao_Paulo",
+            }
         )
 
     with pytest.raises(ValidationError):
-        UnitAdd(
-            name="Example unit",
-            business_id=business_id,
-            timezone="America/Sao_Paulo",
-            country_code="XX",
+        UnitAdd.model_validate(
+            {
+                "name": "Example unit",
+                "business_id": business_id,
+                "timezone": "America/Sao_Paulo",
+                "country_code": "XX",
+            }
         )
 
     with pytest.raises(ValidationError):
