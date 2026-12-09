@@ -1,17 +1,30 @@
 from http import HTTPStatus
+from json import JSONDecodeError
 from types import TracebackType
 from typing import Self
 
 import httpx
+from pydantic import ValidationError
 
 from schedule_manager.core.countries import Country
 from schedule_manager.settings import settings
 from schedule_manager.unit.holidays.external_source_api.results import (
     NagerDateHealthStatus,
 )
+from schedule_manager.unit.holidays.external_source_api.schema_translator import (
+    nager_date_holidays_from_json,
+)
+from schedule_manager.unit.holidays.external_source_api.schemas import (
+    NagerDateHolidayDTO,
+)
 
 _AVAILABLE_COUNTRIES_ENDPOINT = "Countries/Available"
 _COUNTRY_ENDPOINT = "Countries/{country_code}"
+_HOLIDAYS_ENDPOINT = "Holidays/{country_code}/{year}"
+
+
+class NagerDateResponseError(Exception):
+    pass
 
 
 class NagerDateClient:
@@ -47,6 +60,25 @@ class NagerDateClient:
             return False
         response.raise_for_status()
         return response.is_success
+
+    async def get_holidays(
+        self,
+        country: Country,
+        year: int,
+    ) -> list[NagerDateHolidayDTO]:
+        response = await self._client.get(
+            _HOLIDAYS_ENDPOINT.format(
+                country_code=country.value,
+                year=year,
+            )
+        )
+        response.raise_for_status()
+        try:
+            return nager_date_holidays_from_json(response.json())
+        except (JSONDecodeError, ValidationError) as error:
+            raise NagerDateResponseError(
+                "Nager.Date returned an invalid holiday response."
+            ) from error
 
     async def aclose(self) -> None:
         await self._client.aclose()

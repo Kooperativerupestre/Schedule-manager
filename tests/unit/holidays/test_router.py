@@ -77,3 +77,42 @@ def test_holiday_reads_require_authentication_but_not_unit_membership(
     assert authenticated_list.json() == [entry.model_dump(mode="json")]
     assert authenticated_item.status_code == 200
     assert authenticated_item.json() == entry.model_dump(mode="json")
+
+
+def test_holiday_import_requires_authentication_and_forwards_year_and_owner(
+    holiday_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = HolidayResponse(
+        id=HOLIDAY_ID,
+        unit_id=UNIT_ID,
+        name="New Year's Day",
+        begin_at=BEGIN_AT,
+        end_at=END_AT,
+    )
+    requester_id = UUID("00000000-0000-0000-0000-000000000003")
+    calls: list[tuple[UUID, int, UUID]] = []
+
+    async def import_year(
+        session: object,
+        unit_id: UUID,
+        year: int,
+        current_requester_id: UUID,
+    ) -> list[HolidayResponse]:
+        calls.append((unit_id, year, current_requester_id))
+        return [entry]
+
+    async def current_user() -> SimpleNamespace:
+        return SimpleNamespace(id=requester_id)
+
+    monkeypatch.setattr(HolidayService, "import_year", staticmethod(import_year))
+
+    url = f"/units/{UNIT_ID}/holidays/import?year=2028"
+    anonymous = holiday_client.post(url)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, current_user)
+    authenticated = holiday_client.post(url)
+
+    assert anonymous.status_code == 401
+    assert authenticated.status_code == 200
+    assert authenticated.json() == [entry.model_dump(mode="json")]
+    assert calls == [(UNIT_ID, 2028, requester_id)]

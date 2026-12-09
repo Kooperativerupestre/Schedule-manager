@@ -17,13 +17,28 @@ The API is available at `/units/{unit_id}/holidays`:
 - `POST` creates a holiday; `PUT /{holiday_id}` updates it.
 - `DELETE /{holiday_id}` removes it.
 
-## Nager.Date integration policy
+## Nager.Date annual import policy
 
-The Nager.Date adapter translates only country-wide national holidays.
-Regional holidays are excluded because a unit has a country but no subdivision
-field, so the system cannot determine whether a regional holiday applies to
-that unit. This avoids applying a regional closure to every workstation in the
-unit. The adapter does not yet expose a public fetch or import endpoint.
+Use `POST /units/{unit_id}/holidays/import?year={year}` to import holidays for
+the unit's country and the requested calendar year. The endpoint returns the
+imported or already-existing exact matches. Provider request/response failures
+return `502`; overlapping holidays return `409`.
+
+- Only unit owners may import holidays, consistent with other holiday writes.
+- The unit's country and timezone determine the Nager.Date query and conversion.
+- Only national holidays are imported. Regional holidays are excluded because
+  units do not record a subdivision, so their applicability cannot be
+  determined safely.
+- Each imported date becomes the unit-local interval from midnight at the
+  start of that date to midnight at the start of the following date. Both
+  boundaries are stored in UTC; a day may span 23 or 25 hours across a
+  daylight-saving transition.
+- An exact duplicate for the same unit, name, and interval is skipped, making
+  repeated imports idempotent.
+- Any other overlap, whether with a pre-existing holiday or another holiday in
+  the same import, is a conflict. The entire import is aborted atomically:
+  pre-existing holidays stay unchanged and none of the new holidays from that
+  import are left behind. Adjacent intervals are allowed.
 
 Unit holidays apply to appointment scheduling at every workstation in the
 unit. An overlapping appointment is unavailable unless an open workstation

@@ -1,11 +1,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.auth.dependencies import CurrentUser
 from schedule_manager.database.connection import get_session
+from schedule_manager.unit.holidays.external_source_api.client import (
+    NagerDateResponseError,
+)
 from schedule_manager.unit.holidays.schemas import HolidayInput, HolidayResponse
 from schedule_manager.unit.holidays.service import HolidayService
 
@@ -43,6 +47,35 @@ async def get_holidays(
     current_user: CurrentUser,
 ) -> list[HolidayResponse]:
     return await HolidayService.get_all(session, unit_id)
+
+
+@router.post(
+    "/import",
+    response_model=list[HolidayResponse],
+)
+async def import_holidays(
+    unit_id: UUID,
+    year: int,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> list[HolidayResponse]:
+    try:
+        return await HolidayService.import_year(
+            session,
+            unit_id,
+            year,
+            current_user.id,
+        )
+    except httpx.HTTPError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Nager.Date request failed.",
+        ) from error
+    except NagerDateResponseError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(error),
+        ) from error
 
 
 @router.get("/{holiday_id}", response_model=HolidayResponse)
