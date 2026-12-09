@@ -27,7 +27,10 @@ def nager_date_holidays_from_json(
 def nager_date_holiday_to_input(
     holiday: NagerDateHolidayDTO,
     unit_timezone: str,
-) -> HolidayInput:
+) -> HolidayInput | None:
+    if not holiday.national_holiday:
+        return None
+
     timezone = get_timezone(unit_timezone)
     begin_at = datetime.combine(holiday.date, time.min, tzinfo=timezone)
     end_at = datetime.combine(
@@ -46,4 +49,9 @@ def nager_date_holidays_to_inputs(
     holidays: Sequence[NagerDateHolidayDTO],
     unit_timezone: str,
 ) -> list[HolidayInput]:
-    return [nager_date_holiday_to_input(holiday, unit_timezone) for holiday in holidays]
+    translated_holidays = []
+    for holiday in holidays:
+        translated = nager_date_holiday_to_input(holiday, unit_timezone)
+        if translated is not None:
+            translated_holidays.append(translated)
+    return translated_holidays

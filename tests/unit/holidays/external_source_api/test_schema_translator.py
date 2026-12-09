@@ -74,6 +74,7 @@ def test_translate_provider_holiday_to_unit_local_day_interval() -> None:
         "America/Sao_Paulo",
     )
 
+    assert translated is not None
     assert translated == HolidayInput(
         name="Independence Day",
         begin_at=datetime(2026, 7, 4, 3, tzinfo=UTC),
@@ -93,6 +94,7 @@ def test_translate_provider_holiday_respects_daylight_saving_transition() -> Non
         "America/New_York",
     )
 
+    assert translated is not None
     assert translated.begin_at == datetime(2026, 3, 8, 5, tzinfo=UTC)
     assert translated.end_at == datetime(2026, 3, 9, 4, tzinfo=UTC)
     assert translated.end_at - translated.begin_at == timedelta(hours=23)
@@ -100,7 +102,14 @@ def test_translate_provider_holiday_respects_daylight_saving_transition() -> Non
 
 def test_translate_provider_holiday_list() -> None:
     holidays = nager_date_holidays_from_json(
-        [_holiday_payload(), {**_holiday_payload(), "date": "2026-12-25"}]
+        [
+            _holiday_payload(),
+            {
+                **_holiday_payload(),
+                "date": "2026-12-25",
+                "nationalHoliday": False,
+            },
+        ]
     )
 
     translated = nager_date_holidays_to_inputs(
@@ -108,12 +117,17 @@ def test_translate_provider_holiday_list() -> None:
         "UTC",
     )
 
-    assert [holiday.name for holiday in translated] == [
-        "Independence Day",
-        "Independence Day",
-    ]
+    assert len(translated) == 1
+    assert translated[0].name == "Independence Day"
     assert translated[0].begin_at == datetime(2026, 7, 4, tzinfo=UTC)
-    assert translated[1].begin_at == datetime(2026, 12, 25, tzinfo=UTC)
+
+
+def test_translate_provider_regional_holiday_as_excluded() -> None:
+    holiday = nager_date_holiday_from_json(
+        {**_holiday_payload(), "nationalHoliday": False}
+    )
+
+    assert nager_date_holiday_to_input(holiday, "UTC") is None
 
 
 def test_translation_rejects_unknown_unit_timezone() -> None:

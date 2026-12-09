@@ -93,6 +93,8 @@ The provider DTO preserves all six Nager.Date response fields. The translator
 to the existing Schedule Manager `HolidayInput` deliberately keeps only
 `name`, `begin_at`, and `end_at`; provider-only metadata remains available on
 the provider DTO and is not added to the local holiday model.
+Regional holidays (`nationalHoliday=false`) are excluded because units do not
+have a subdivision, so their applicability cannot be determined safely.
 
 ## Nager.Date v4 contract observed
 
@@ -157,10 +159,13 @@ Resolved decisions:
 6. The external DTO preserves all provider metadata. The translated
    `HolidayInput` contains only the agreed Schedule Manager fields: `name`,
    `begin_at`, and `end_at`. Country belongs to `Unit`, not to `Holiday`.
+7. Only national holidays are translated for a unit. Regional holidays are
+   retained in the external DTO but excluded from the translated results
+   until units can identify a subdivision.
 
 Choices still to clarify:
 
-1. Whether subdivision filtering or filtering by holiday type is in scope.
+1. Whether filtering by holiday type is in scope.
 2. Whether persistence and import/sync behavior will be added in a later phase,
    and, if so, which operation owns merging and conflict handling.
 
