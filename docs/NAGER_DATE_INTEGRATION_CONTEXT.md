@@ -48,14 +48,22 @@ Relevant files:
 - `src/schedule_manager/unit/holidays/router.py`
 - `src/schedule_manager/main.py`
 - `src/schedule_manager/core/timezones.py`
+- `src/schedule_manager/core/countries.py`
+- `src/schedule_manager/unit/holidays/external_source_api/schemas.py`
+- `src/schedule_manager/unit/holidays/external_source_api/schema_translator.py`
+- `tests/core/test_countries.py`
 - `src/schedule_manager/unit/service.py`
 - `docs/DATABASE_SCHEMA.md`
 - `docs/HOLIDAYS.md`
 
-There is currently **no** `external_source_api/` package. The two requested
-integration setup steps are complete: `httpx` is a direct dependency, and
-`Settings` exposes the Nager.Date v4 base URL and positive timeout from
-environment configuration. The client implementation remains pending.
+The `external_source_api/` package exists. Its initial transport DTO and JSON
+parsers are implemented in `schemas.py` and `schema_translator.py`, with
+focused parser tests. The Nager.Date country enum is implemented in
+`src/schedule_manager/core/countries.py` and tested in
+`tests/core/test_countries.py`. The two integration setup steps are complete:
+`httpx` is a direct dependency, and `Settings` exposes the Nager.Date v4 base
+URL and positive timeout from environment configuration. The HTTP client and
+internal service remain pending.
 
 ## Nager.Date v4 contract observed
 
@@ -98,9 +106,10 @@ their behalf.
 
 Resolved decisions:
 
-1. The initial public enum will contain Brazil (`BR`), the United States
-   (`US`), and Germany (`DE`). The enum is application-owned and must map
-   explicitly to Nager.Date's ISO 3166-1 alpha-2 country codes.
+1. The initial public enum contains Brazil (`BR`), the United States (`US`),
+   and Germany (`DE`). The application-owned `Country` enum is implemented in
+   `core/countries.py`; each member maps to Nager.Date's ISO 3166-1 alpha-2
+   country code.
 2. External-source results will use a separate application DTO rather than
    `HolidayResponse`. The DTO is not a persisted holiday and does not require
    a local UUID or `unit_id`.
@@ -123,7 +132,9 @@ Choices still to clarify:
 
 1. Reconfirm the current v4 endpoint, JSON schema, country catalog, and error
    behavior from the provider's documentation.
-2. Agree on the public country enum and its explicit alpha-2 translation.
+2. The public country enum and its explicit alpha-2 country-code values are
+   implemented in `core/countries.py`. Use this enum in the provider client
+   rather than exposing provider response values as the application interface.
 3. Agree on the external result DTO and whether it is distinct from the
    persisted `Holiday`/`HolidayResponse`.
 4. Resolve the provider-field mismatch with the user before any local schema
