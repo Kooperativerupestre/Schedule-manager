@@ -55,6 +55,7 @@ Relevant files:
 - `src/schedule_manager/unit/holidays/external_source_api/schema_translator.py`
 - `tests/core/test_countries.py`
 - `tests/unit/holidays/external_source_api/test_client.py`
+- `tests/unit/holidays/external_source_api/test_schema_translator.py`
 - `src/schedule_manager/unit/service.py`
 - `docs/DATABASE_SCHEMA.md`
 - `docs/HOLIDAYS.md`
@@ -86,7 +87,12 @@ endpoint. No connection/retry method is used.
 `supports_country(Country)` calls `/Countries/{countryCode}`, translating via
 the application enum. A 404 returns `False`; other non-success HTTP responses
 are raised. The client does not yet request holiday lists, and there is no
-application-level holiday DTO/translator or internal holiday service.
+internal holiday retrieval service.
+
+The provider DTO preserves all six Nager.Date response fields. The translator
+to the existing Schedule Manager `HolidayInput` deliberately keeps only
+`name`, `begin_at`, and `end_at`; provider-only metadata remains available on
+the provider DTO and is not added to the local holiday model.
 
 ## Nager.Date v4 contract observed
 
@@ -112,22 +118,20 @@ The current v4 contract was checked against the
 Recheck the contract if the provider changes it; do not use v3 endpoints or
 response shapes.
 
-The initial transport DTO mirrors all six documented response fields, keeping
-the provider's country code as a string and preserving each field for
-field-by-field review. This does not decide which metadata belongs in a later
-application-level result contract.
+The transport DTO mirrors all six documented response fields, keeps the
+provider's country code as a string, and preserves each field. `Country` on
+the owning unit is the application's country source of truth; the provider
+DTO's `country_code`, `national_holiday`, `subdivision_codes`, and
+`holiday_types` are not copied to `HolidayInput` or persisted `Holiday`.
 
 ## Gaps requiring user input
 
-The local model cannot represent all documented v4 response data. In
-particular, it has no `countryCode`, `nationalHoliday`, `subdivisionCodes`, or
-`holidayTypes` fields. Also, the provider's `date` is not a UTC interval and
-does not supply the local UUID or `unit_id` required by `HolidayResponse`.
-
-Before changing the local table, persistence model, or existing holiday
-response contract, show the user this mismatch and ask what should be
-preserved. Do not silently drop provider fields or add fields/migrations on
-their behalf.
+The persisted `Holiday` cannot represent provider-only metadata, nor does the
+external response provide the local UUID or `unit_id` required by
+`HolidayResponse`. These fields remain in the provider DTO and are
+intentionally not copied into the existing Schedule Manager holiday model.
+Do not add provider metadata to the local table or response contract without
+asking first.
 
 Resolved decisions:
 
@@ -135,55 +139,49 @@ Resolved decisions:
    and Germany (`DE`). The application-owned `Country` enum is implemented in
    `core/countries.py`; each member maps to Nager.Date's ISO 3166-1 alpha-2
    country code.
-2. External-source results will use a separate application DTO rather than
-   `HolidayResponse`. The DTO is not a persisted holiday and does not require
-   a local UUID or `unit_id`.
+2. Translate external-source holidays to the existing application-owned
+   `HolidayInput`, not `HolidayResponse`. The input is not a persisted holiday
+   and does not require a local UUID or `unit_id`.
 3. The integration will initially be an internal provider client/service,
    without a new public HTTP endpoint.
-4. If an external holiday is persisted later, a provider calendar date should
-   become an all-day interval for the unit: local midnight at the start of the
-   date through local midnight on the following date, normalized to UTC.
+4. Translate a provider calendar date to an all-day interval in the unit's
+   IANA timezone: local midnight at the start of the date through local
+   midnight on the following date, converting both boundaries to UTC. The
+   elapsed interval may be 23 or 25 hours across daylight-saving transitions.
+   This is implemented by `nager_date_holiday_to_input()` and
+   `nager_date_holidays_to_inputs()`.
 5. The client health probe uses `/Countries/Available`. It returns `OK` for
    2xx, `EXTERNAL_SERVER_ERROR` for 5xx, and `UNAVAILABLE` for request errors.
    It does not retry. Client 4xx errors are raised; for country lookup, 404
    specifically means unsupported country and returns `False`.
+6. The external DTO preserves all provider metadata. The translated
+   `HolidayInput` contains only the agreed Schedule Manager fields: `name`,
+   `begin_at`, and `end_at`. Country belongs to `Unit`, not to `Holiday`.
 
 Choices still to clarify:
 
-1. Which provider metadata fields should remain in the final application-level
-   result contract and how they should be used. The transport DTO currently
-   preserves all documented fields so they can be reviewed individually.
-2. Whether subdivision filtering or filtering by holiday type is in scope.
-3. Whether persistence and import/sync behavior will be added in a later phase,
+1. Whether subdivision filtering or filtering by holiday type is in scope.
+2. Whether persistence and import/sync behavior will be added in a later phase,
    and, if so, which operation owns merging and conflict handling.
 
 ## Remaining work, from simplest to broader
 
-1. **Choose the application DTO fields.** Decide whether the result retains all
-   provider metadata (`country_code`, `national_holiday`, `subdivision_codes`,
-   `holiday_types`) or a subset, and whether subdivision/type filters are
-   required. The result should remain application-owned and distinct from the
-   persisted `Holiday` and `HolidayResponse`.
-2. **Add the application DTO and translator.** Convert the existing provider
-   `NagerDateHolidayDTO` into the agreed application DTO without silently
-   discarding fields. Keep provider JSON types behind
-   `external_source_api/`.
-3. **Implement holiday retrieval.** Add a client operation for
+1. **Implement holiday retrieval.** Add a client operation for
    `GET /Holidays/{countryCode}/{year}` using the `Country` enum, existing
    timeout/configuration, and the parser. Define how invalid years, HTTP
    errors, request failures, and malformed provider responses surface; today
    the client has no retry or fallback policy.
-4. **Add the internal service and focused tests.** Provide the agreed
+2. **Add the internal service and focused tests.** Provide the agreed
    application-facing operation without adding a public HTTP endpoint. Test
    request path/country mapping, result translation, and relevant provider
    error responses. Keep `get_health()` as the separately implemented probe.
-5. **Update user-facing holiday documentation and validate.** Document the
+3. **Update user-facing holiday documentation and validate.** Document the
    internal integration contract where appropriate; run the focused tests,
    Ruff, and Pyright. No scheduling integration is part of this work.
 
 Persistence/import/sync is a separate, optional later phase, not required to
 finish the initial read-only integration. If it is approved, first decide which
-metadata must be stored, how a calendar date maps to the unit's IANA timezone
-and UTC all-day interval (including DST), and how merge/conflict handling
-works. Ask before changing the local holiday schema; use a new incremental
-migration rather than editing an applied migration.
+provider metadata needs to be stored and how merge/conflict handling works.
+The calendar-date-to-interval translation is already defined and implemented.
+Ask before changing the local holiday schema; use a new incremental migration
+rather than editing an applied migration.
