@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.business.schemas import BusinessAdd
 from schedule_manager.business.service import BusinessService
+from schedule_manager.core.countries import Country
 from schedule_manager.unit.schemas import UnitAdd
 from schedule_manager.unit.service import UnitService
 from schedule_manager.user.model import User
@@ -42,6 +43,7 @@ async def unit_context(
             name="Example unit",
             business_id=business_id,
             timezone="America/Sao_Paulo",
+            country_code=Country.BRAZIL,
         ),
         creator.id,
     )

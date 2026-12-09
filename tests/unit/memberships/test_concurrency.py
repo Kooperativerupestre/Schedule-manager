@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
 from schedule_manager.base_model import Base
 from schedule_manager.business.schemas import BusinessAdd
 from schedule_manager.business.service import BusinessService
+from schedule_manager.core.countries import Country
 from schedule_manager.settings import settings
 from schedule_manager.unit.memberships.repository import (
     UnitMembershipRepository,
@@ -64,6 +65,7 @@ async def concurrent_unit_membership_context() -> AsyncIterator[
                     name="Concurrency unit",
                     business_id=business_id,
                     timezone="America/Sao_Paulo",
+                    country_code=Country.BRAZIL,
                 ),
                 creator.id,
             )

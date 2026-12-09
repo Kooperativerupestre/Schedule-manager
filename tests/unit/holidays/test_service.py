@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from schedule_manager.core.countries import Country
 from schedule_manager.unit.errors import UnitForbiddenError
 from schedule_manager.unit.holidays.errors import (
     HolidayConflictError,
@@ -106,6 +107,7 @@ async def test_holiday_range_can_cross_years_and_is_scoped_to_unit(
             name="Second unit",
             business_id=unit_context.business_id,
             timezone="America/Sao_Paulo",
+            country_code=Country.BRAZIL,
         ),
         unit_context.creator.id,
     )

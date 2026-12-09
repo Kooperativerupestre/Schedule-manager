@@ -10,6 +10,7 @@ from schedule_manager.business.memberships.model import BusinessMember
 from schedule_manager.business.model import BusinessOwner
 from schedule_manager.business.schemas import BusinessAdd
 from schedule_manager.business.service import BusinessService
+from schedule_manager.core.countries import Country
 from schedule_manager.unit.errors import UnitForbiddenError
 from schedule_manager.unit.memberships.repository import (
     UnitMembershipRepository,
@@ -27,8 +28,21 @@ def test_unit_timezone_is_required_and_must_be_a_known_iana_timezone() -> None:
     business_id = uuid4()
 
     with pytest.raises(ValidationError):
-        UnitAdd.model_validate(
-            {"name": "Example unit", "business_id": business_id}
+        UnitAdd.model_validate({"name": "Example unit", "business_id": business_id})
+
+    with pytest.raises(ValidationError):
+        UnitAdd(
+            name="Example unit",
+            business_id=business_id,
+            timezone="America/Sao_Paulo",
+        )
+
+    with pytest.raises(ValidationError):
+        UnitAdd(
+            name="Example unit",
+            business_id=business_id,
+            timezone="America/Sao_Paulo",
+            country_code="XX",
         )
 
     with pytest.raises(ValidationError):
@@ -36,6 +50,7 @@ def test_unit_timezone_is_required_and_must_be_a_known_iana_timezone() -> None:
             name="Example unit",
             business_id=business_id,
             timezone="Not/A_Timezone",
+            country_code=Country.BRAZIL,
         )
 
 
@@ -44,6 +59,7 @@ def test_unit_service_converts_utc_using_the_units_timezone() -> None:
         name="Example unit",
         business_id=uuid4(),
         timezone="America/Sao_Paulo",
+        country_code=Country.BRAZIL.value,
     )
     utc_datetime = datetime(2026, 1, 1, 2, tzinfo=UTC)
 
@@ -70,6 +86,7 @@ async def test_business_owner_can_create_unit_and_joins_it(
             name="Example unit",
             business_id=business_id,
             timezone="America/Sao_Paulo",
+            country_code=Country.BRAZIL,
         ),
         creator.id,
     )
@@ -78,6 +95,7 @@ async def test_business_owner_can_create_unit_and_joins_it(
     assert unit.id == unit_id
     assert unit.business_id == business_id
     assert unit.timezone == "America/Sao_Paulo"
+    assert unit.country_code is Country.BRAZIL
     assert not await UnitRepository.is_owner(test_session, unit_id, creator.id)
 
 
@@ -173,6 +191,7 @@ async def test_non_owner_cannot_create_unit(
                 name="Example unit",
                 business_id=business_id,
                 timezone="America/Sao_Paulo",
+                country_code=Country.BRAZIL,
             ),
             non_owner.id,
         )

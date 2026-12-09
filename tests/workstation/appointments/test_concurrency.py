@@ -17,6 +17,7 @@ from schedule_manager.base_model import Base
 from schedule_manager.business.model import Business
 from schedule_manager.business.schemas import BusinessAdd
 from schedule_manager.business.service import BusinessService
+from schedule_manager.core.countries import Country
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.settings import settings
 from schedule_manager.unit.holidays.schemas import HolidayInput
@@ -105,6 +106,7 @@ async def appointment_concurrency_context() -> AsyncIterator[
                     name="Appointment concurrency unit",
                     business_id=business_id,
                     timezone="America/Sao_Paulo",
+                    country_code=Country.BRAZIL,
                 ),
                 maker.id,
             )

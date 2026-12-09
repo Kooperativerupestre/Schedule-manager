@@ -9,4 +9,5 @@ class UnitSchemaTranslator:
             name=schema.name,
             business_id=schema.business_id,
             timezone=schema.timezone,
+            country_code=schema.country_code.value,
         )
