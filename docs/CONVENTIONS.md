@@ -32,6 +32,7 @@ Give a subdomain its own package and the layers it needs instead of placing its 
 ## Database sessions and tests
 
 - Use one `AsyncSession` per request or task. Do not share a session between concurrently running asyncio tasks.
+- A request's database transaction must commit before a successful HTTP response is sent. Centralize session injection with `Depends(get_session, scope="function")` so transaction cleanup (and commit failures) happens before FastAPI sends the response. Test this at the HTTP boundary with a standalone session against `POSTGRES_TEST_DB`, injecting an error into the root `SessionTransaction.commit` while allowing flush's internal child transactions to commit; do not use `test_session` for this invariant because its outer transaction and savepoint mode make session commits rollback-isolated.
 - Database tests must use `POSTGRES_TEST_DB` and the shared `test_session` fixture from `tests/conftest.py`.
 - Put broadly shared fixtures in `tests/conftest.py` and domain/subdomain fixtures in the corresponding test package's `conftest.py`.
 - Mirror the source domain and subdomain layout under `tests/`, such as `tests/business/memberships/`, and separate tests by layer or concern. See [HOW_TO_CREATE_TESTS](../tests/HOW_TO_CREATE_TESTS.md) for test selection and granularity.
