@@ -275,10 +275,14 @@ class AppointmentRepository:
     async def delete(
         session: AsyncSession,
         appointment_id: UUID,
+        workstation_id: UUID,
     ) -> bool:
         statement = (
             delete(Appointment)
-            .where(Appointment.id == appointment_id)
+            .where(
+                Appointment.id == appointment_id,
+                Appointment.workstation_id == workstation_id,
+            )
             .returning(Appointment.id)
         )
         result = await session.execute(statement)

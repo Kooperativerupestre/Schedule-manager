@@ -676,6 +676,7 @@ async def test_cancel_reports_latest_status_after_concurrent_completion(
         async with context.sessions() as complete_session:
             complete_result = await AppointmentService.complete(
                 complete_session,
+                context.workstation_id,
                 appointment_id,
                 context.maker_id,
             )
@@ -684,6 +685,7 @@ async def test_cancel_reports_latest_status_after_concurrent_completion(
 
         cancel_result = await AppointmentService.cancel(
             cancel_session,
+            context.workstation_id,
             appointment_id,
             context.maker_id,
         )
@@ -729,6 +731,7 @@ async def test_simultaneous_cancel_and_complete_allow_only_one_pending_transitio
                 raise RuntimeError("PostgreSQL did not return a backend PID.")
             result = await AppointmentService.cancel(
                 session,
+                context.workstation_id,
                 appointment_id,
                 context.maker_id,
             )
@@ -743,6 +746,7 @@ async def test_simultaneous_cancel_and_complete_allow_only_one_pending_transitio
                 raise RuntimeError("PostgreSQL did not return a backend PID.")
             result = await AppointmentService.complete(
                 session,
+                context.workstation_id,
                 appointment_id,
                 context.maker_id,
             )

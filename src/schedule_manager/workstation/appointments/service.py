@@ -4,6 +4,9 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.unit.repository import UnitRepository
+from schedule_manager.workstation.appointments.errors import (
+    AppointmentNotFoundError,
+)
 from schedule_manager.workstation.appointments.model import AppointmentStatus
 from schedule_manager.workstation.appointments.repository import (
     AppointmentRepository,
@@ -28,11 +31,12 @@ class AppointmentService:
     @staticmethod
     async def get(
         session: AsyncSession,
+        workstation_id: UUID,
         appointment_id: UUID,
-    ) -> AppointmentResponse | None:
+    ) -> AppointmentResponse:
         appointment = await AppointmentRepository.get(session, appointment_id)
-        if appointment is None:
-            return None
+        if appointment is None or appointment.workstation_id != workstation_id:
+            raise AppointmentNotFoundError("Appointment not found.")
         return AppointmentSchemaTranslator.to_response(appointment)
 
     @staticmethod
@@ -103,18 +107,26 @@ class AppointmentService:
     @staticmethod
     async def delete(
         session: AsyncSession,
+        workstation_id: UUID,
         appointment_id: UUID,
     ) -> bool:
-        return await AppointmentRepository.delete(session, appointment_id)
+        if not await AppointmentRepository.delete(
+            session,
+            appointment_id,
+            workstation_id,
+        ):
+            raise AppointmentNotFoundError("Appointment not found.")
+        return True
 
     @staticmethod
     async def cancel(
         session: AsyncSession,
+        workstation_id: UUID,
         appointment_id: UUID,
         requester_id: UUID,
     ) -> AppointmentActionResult:
         appointment = await AppointmentRepository.get(session, appointment_id)
-        if appointment is None:
+        if appointment is None or appointment.workstation_id != workstation_id:
             return AppointmentActionResult.NOT_FOUND
         worker = (
             await WorkerRepository.get(
@@ -148,11 +160,12 @@ class AppointmentService:
     @staticmethod
     async def complete(
         session: AsyncSession,
+        workstation_id: UUID,
         appointment_id: UUID,
         worker_user_id: UUID,
     ) -> AppointmentActionResult:
         appointment = await AppointmentRepository.get(session, appointment_id)
-        if appointment is None:
+        if appointment is None or appointment.workstation_id != workstation_id:
             return AppointmentActionResult.NOT_FOUND
         if appointment.worker_id is None:
             return AppointmentActionResult.FORBIDDEN

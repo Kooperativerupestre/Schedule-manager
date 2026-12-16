@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.unit.holidays.schemas import HolidayInput
 from schedule_manager.unit.holidays.service import HolidayService
+from schedule_manager.workstation.appointments.errors import (
+    AppointmentNotFoundError,
+)
 from schedule_manager.workstation.appointments.model import (
     Appointment,
     AppointmentStatus,
@@ -590,13 +593,19 @@ async def test_get_appointment_returns_utc_response(
     )
     assert await AppointmentRepository.create(test_session, appointment)
 
-    response = await AppointmentService.get(test_session, appointment.id)
+    response = await AppointmentService.get(
+        test_session,
+        workstation_id,
+        appointment.id,
+    )
 
-    assert response is not None
     assert response.begin_at.tzinfo == UTC
     assert response.end_at.tzinfo == UTC
     assert response.made_at.tzinfo == UTC
-    assert await AppointmentService.get(test_session, UUID(int=0)) is None
+    with pytest.raises(AppointmentNotFoundError):
+        await AppointmentService.get(test_session, workstation_id, UUID(int=0))
+    with pytest.raises(AppointmentNotFoundError):
+        await AppointmentService.get(test_session, UUID(int=0), appointment.id)
 
 
 @pytest.mark.anyio
@@ -821,8 +830,16 @@ async def test_delete_appointment_returns_whether_it_existed(
     appointment = await test_session.scalar(select(Appointment))
     assert appointment is not None
 
-    assert await AppointmentService.delete(test_session, appointment.id)
-    assert not await AppointmentService.delete(test_session, appointment.id)
+    with pytest.raises(AppointmentNotFoundError):
+        await AppointmentService.delete(test_session, UUID(int=0), appointment.id)
+
+    assert await AppointmentService.delete(
+        test_session,
+        workstation_id,
+        appointment.id,
+    )
+    with pytest.raises(AppointmentNotFoundError):
+        await AppointmentService.delete(test_session, workstation_id, appointment.id)
 
 
 def test_appointment_datetimes_are_normalized_to_utc_and_must_be_aware() -> None:
@@ -884,6 +901,7 @@ async def test_only_maker_assigned_worker_or_unit_owner_can_cancel(
 
     result = await AppointmentService.cancel(
         test_session,
+        workstation_id,
         persisted.id,
         requester_id,
     )
@@ -915,6 +933,7 @@ async def test_unrelated_user_cannot_cancel_appointment(
 
     result = await AppointmentService.cancel(
         test_session,
+        workstation_id,
         appointment.id,
         unit_context.member.id,
     )
@@ -962,6 +981,7 @@ async def test_only_assigned_worker_can_complete_appointment(
 
     result = await AppointmentService.complete(
         test_session,
+        workstation_id,
         appointment.id,
         requester_id,
     )
@@ -996,8 +1016,29 @@ async def test_terminal_appointments_report_state_results(
     assert appointment is not None
 
     assert (
+        await AppointmentService.cancel(
+            test_session,
+            UUID(int=0),
+            appointment.id,
+            unit_context.outsider.id,
+        )
+        == AppointmentActionResult.NOT_FOUND
+    )
+    assert (
         await AppointmentService.complete(
             test_session,
+            UUID(int=0),
+            appointment.id,
+            unit_context.invitee.id,
+        )
+        == AppointmentActionResult.NOT_FOUND
+    )
+    assert appointment.status == AppointmentStatus.PENDING
+
+    assert (
+        await AppointmentService.complete(
+            test_session,
+            workstation_id,
             appointment.id,
             unit_context.invitee.id,
         )
@@ -1006,6 +1047,7 @@ async def test_terminal_appointments_report_state_results(
     assert (
         await AppointmentService.complete(
             test_session,
+            workstation_id,
             appointment.id,
             unit_context.invitee.id,
         )
@@ -1014,6 +1056,7 @@ async def test_terminal_appointments_report_state_results(
     assert (
         await AppointmentService.cancel(
             test_session,
+            workstation_id,
             appointment.id,
             unit_context.outsider.id,
         )
@@ -1022,6 +1065,7 @@ async def test_terminal_appointments_report_state_results(
     assert (
         await AppointmentService.complete(
             test_session,
+            workstation_id,
             UUID(int=0),
             unit_context.invitee.id,
         )
@@ -1048,6 +1092,7 @@ async def test_terminal_appointments_report_state_results(
     assert (
         await AppointmentService.cancel(
             test_session,
+            workstation_id,
             cancelled_appointment.id,
             unit_context.outsider.id,
         )
@@ -1056,6 +1101,7 @@ async def test_terminal_appointments_report_state_results(
     assert (
         await AppointmentService.cancel(
             test_session,
+            workstation_id,
             cancelled_appointment.id,
             unit_context.outsider.id,
         )
@@ -1064,6 +1110,7 @@ async def test_terminal_appointments_report_state_results(
     assert (
         await AppointmentService.complete(
             test_session,
+            workstation_id,
             cancelled_appointment.id,
             unit_context.invitee.id,
         )
@@ -1106,6 +1153,7 @@ async def test_worker_removal_preserves_appointment_history(
     assert (
         await AppointmentService.complete(
             test_session,
+            workstation_id,
             pending.id,
             unit_context.invitee.id,
         )
@@ -1114,6 +1162,7 @@ async def test_worker_removal_preserves_appointment_history(
     assert (
         await AppointmentService.cancel(
             test_session,
+            workstation_id,
             pending.id,
             unit_context.outsider.id,
         )

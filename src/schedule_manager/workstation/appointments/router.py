@@ -8,15 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.auth.dependencies import CurrentUser
 from schedule_manager.database.connection import get_session
-from schedule_manager.workstation.appointments.errors import (
-    AppointmentNotFoundError,
-)
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
 )
 from schedule_manager.workstation.appointments.schemas import (
     AppointmentActionResponse,
-    AppointmentActionResult,
     AppointmentAdd,
     AppointmentAvailabilityResponse,
     AppointmentCreateRequest,
@@ -139,10 +135,7 @@ async def get_appointment(
     current_user: CurrentUser,
 ) -> AppointmentResponse:
     await _require_workstation_access(session, workstation_id, current_user.id)
-    appointment = await AppointmentService.get(session, appointment_id)
-    if appointment is None or appointment.workstation_id != workstation_id:
-        raise AppointmentNotFoundError("Appointment not found.")
-    return appointment
+    return await AppointmentService.get(session, workstation_id, appointment_id)
 
 
 @router.post(
@@ -155,11 +148,9 @@ async def cancel_appointment(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> AppointmentActionResponse:
-    appointment = await AppointmentService.get(session, appointment_id)
-    if appointment is None or appointment.workstation_id != workstation_id:
-        return AppointmentActionResponse(result=AppointmentActionResult.NOT_FOUND)
     result = await AppointmentService.cancel(
         session,
+        workstation_id,
         appointment_id,
         current_user.id,
     )
@@ -176,11 +167,9 @@ async def complete_appointment(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> AppointmentActionResponse:
-    appointment = await AppointmentService.get(session, appointment_id)
-    if appointment is None or appointment.workstation_id != workstation_id:
-        return AppointmentActionResponse(result=AppointmentActionResult.NOT_FOUND)
     result = await AppointmentService.complete(
         session,
+        workstation_id,
         appointment_id,
         current_user.id,
     )
@@ -198,9 +187,5 @@ async def delete_appointment(
     current_user: CurrentUser,
 ) -> Response:
     await _require_workstation_access(session, workstation_id, current_user.id)
-    appointment = await AppointmentService.get(session, appointment_id)
-    if appointment is None or appointment.workstation_id != workstation_id:
-        raise AppointmentNotFoundError("Appointment not found.")
-    if not await AppointmentService.delete(session, appointment_id):
-        raise AppointmentNotFoundError("Appointment no longer exists.")
+    await AppointmentService.delete(session, workstation_id, appointment_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -9,6 +9,9 @@ from fastapi.testclient import TestClient
 from schedule_manager.auth.dependencies import get_current_user
 from schedule_manager.database.connection import get_session
 from schedule_manager.main import app
+from schedule_manager.workstation.appointments.errors import (
+    AppointmentNotFoundError,
+)
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
 )
@@ -181,13 +184,25 @@ def test_get_and_delete_appointment_are_scoped_to_workstation(
     appointment_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def get(session: object, appointment_id: UUID) -> AppointmentResponse:
+    async def get(
+        session: object,
+        workstation_id: UUID,
+        appointment_id: UUID,
+    ) -> AppointmentResponse:
+        if workstation_id != WORKSTATION_ID or appointment_id != APPOINTMENT_ID:
+            raise AppointmentNotFoundError("Appointment not found.")
         return _response()
 
-    deleted_ids: list[UUID] = []
+    deleted_ids: list[tuple[UUID, UUID]] = []
 
-    async def delete(session: object, appointment_id: UUID) -> bool:
-        deleted_ids.append(appointment_id)
+    async def delete(
+        session: object,
+        workstation_id: UUID,
+        appointment_id: UUID,
+    ) -> bool:
+        if workstation_id != WORKSTATION_ID or appointment_id != APPOINTMENT_ID:
+            raise AppointmentNotFoundError("Appointment not found.")
+        deleted_ids.append((workstation_id, appointment_id))
         return True
 
     monkeypatch.setattr(AppointmentService, "get", staticmethod(get))
@@ -205,39 +220,37 @@ def test_get_and_delete_appointment_are_scoped_to_workstation(
     assert deleted.status_code == 204
     assert deleted.content == b""
     assert wrong_workstation.status_code == 404
-    assert deleted_ids == [APPOINTMENT_ID]
+    assert deleted_ids == [(WORKSTATION_ID, APPOINTMENT_ID)]
 
 
 def test_cancel_and_complete_routes_return_service_action_results(
     appointment_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def get(session: object, appointment_id: UUID) -> AppointmentResponse:
-        return _response()
-
-    cancel_calls: list[tuple[UUID, UUID]] = []
-    complete_calls: list[tuple[UUID, UUID]] = []
+    cancel_calls: list[tuple[UUID, UUID, UUID]] = []
+    complete_calls: list[tuple[UUID, UUID, UUID]] = []
 
     async def cancel(
         session: object,
+        workstation_id: UUID,
         appointment_id: UUID,
         requester_id: UUID,
     ) -> AppointmentActionResult:
-        cancel_calls.append((appointment_id, requester_id))
+        cancel_calls.append((workstation_id, appointment_id, requester_id))
         return AppointmentActionResult.CANCELLED
 
     async def complete(
         session: object,
+        workstation_id: UUID,
         appointment_id: UUID,
         requester_id: UUID,
     ) -> AppointmentActionResult:
-        complete_calls.append((appointment_id, requester_id))
+        complete_calls.append((workstation_id, appointment_id, requester_id))
         return AppointmentActionResult.COMPLETED
 
     async def membership_lookup(*args: object) -> None:
         raise AssertionError("Action endpoints must delegate authorization to service.")
 
-    monkeypatch.setattr(AppointmentService, "get", staticmethod(get))
     monkeypatch.setattr(AppointmentService, "cancel", staticmethod(cancel))
     monkeypatch.setattr(AppointmentService, "complete", staticmethod(complete))
     monkeypatch.setattr(WorkstationService, "get", staticmethod(membership_lookup))
@@ -250,5 +263,5 @@ def test_cancel_and_complete_routes_return_service_action_results(
     assert cancelled.json() == {"result": AppointmentActionResult.CANCELLED.value}
     assert completed.status_code == 200
     assert completed.json() == {"result": AppointmentActionResult.COMPLETED.value}
-    assert cancel_calls == [(APPOINTMENT_ID, USER_ID)]
-    assert complete_calls == [(APPOINTMENT_ID, USER_ID)]
+    assert cancel_calls == [(WORKSTATION_ID, APPOINTMENT_ID, USER_ID)]
+    assert complete_calls == [(WORKSTATION_ID, APPOINTMENT_ID, USER_ID)]
