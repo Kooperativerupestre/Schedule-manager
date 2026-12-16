@@ -1,16 +1,11 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Response, status
 
 from schedule_manager.auth.constants import SESSION_COOKIE_NAME, SESSION_TTL
 from schedule_manager.auth.schemas import AuthenticationLogin
 from schedule_manager.auth.service import AuthSessionService
-from schedule_manager.database.connection import get_session
+from schedule_manager.database.dependencies import SessionDep
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)

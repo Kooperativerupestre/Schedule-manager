@@ -2,12 +2,12 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.auth.dependencies import CurrentUser
-from schedule_manager.database.connection import get_session
+from schedule_manager.database.dependencies import SessionDep
 from schedule_manager.workstation.appointments.results import (
     AppointmentCreateResult,
 )
@@ -27,9 +27,6 @@ router = APIRouter(
     prefix="/workstations/{workstation_id}/appointments",
     tags=["appointments"],
 )
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
 
 def _validate_time_range(begin_at: datetime, end_at: datetime) -> None:
     try:

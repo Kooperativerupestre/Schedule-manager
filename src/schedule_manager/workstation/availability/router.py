@@ -1,12 +1,10 @@
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Response, status
 
 from schedule_manager.auth.dependencies import CurrentUser
 from schedule_manager.core.weekly_recurrence import WeeklyTimeRange
-from schedule_manager.database.connection import get_session
+from schedule_manager.database.dependencies import SessionDep
 from schedule_manager.workstation.availability.schemas import (
     WorkstationAvailabilityResponse,
 )
@@ -18,9 +16,6 @@ router = APIRouter(
     prefix="/workstations/{workstation_id}/availability",
     tags=["workstation availability"],
 )
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
 
 @router.post(
     "",

@@ -1,8 +1,6 @@
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Response, status
 
 from schedule_manager.auth.dependencies import CurrentUser
 from schedule_manager.business.memberships.errors import MembershipNotFoundError
@@ -12,15 +10,12 @@ from schedule_manager.business.memberships.schemas import (
     MembershipResponse,
 )
 from schedule_manager.business.memberships.service import MembershipService
-from schedule_manager.database.connection import get_session
+from schedule_manager.database.dependencies import SessionDep
 
 router = APIRouter(
     prefix="/businesses/{business_id}/memberships",
     tags=["business memberships"],
 )
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
 
 @router.post(
     "",

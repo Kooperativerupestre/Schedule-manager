@@ -1,17 +1,13 @@
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, status
 
 from schedule_manager.auth.dependencies import CurrentUser
-from schedule_manager.database.connection import get_session
+from schedule_manager.database.dependencies import SessionDep
 from schedule_manager.user.schemas import UserAdd, UserResponse
 from schedule_manager.user.service import UserService
 
 router = APIRouter(prefix="/users", tags=["users"])
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 @router.get("/me", response_model=UserResponse)

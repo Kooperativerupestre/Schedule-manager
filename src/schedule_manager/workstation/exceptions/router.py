@@ -1,11 +1,9 @@
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Response, status
 
 from schedule_manager.auth.dependencies import CurrentUser
-from schedule_manager.database.connection import get_session
+from schedule_manager.database.dependencies import SessionDep
 from schedule_manager.workstation.exceptions.schemas import (
     WorkstationExceptionInput,
     WorkstationExceptionResponse,
@@ -18,9 +16,6 @@ router = APIRouter(
     prefix="/workstations/{workstation_id}/exceptions",
     tags=["workstation exceptions"],
 )
-
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
 
 @router.post(
     "",
