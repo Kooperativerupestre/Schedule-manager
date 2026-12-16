@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, text
 from sqlalchemy.dialects.postgresql import (
-    TSTZRANGE,
+    TSRANGE,
     UUID,
     ExcludeConstraint,
     Range,
@@ -42,6 +42,6 @@ class WorkstationAvailability(Base):
         nullable=False,
     )
     period: Mapped[Range[datetime]] = mapped_column(
-        TSTZRANGE,
+        TSRANGE,
         nullable=False,
     )

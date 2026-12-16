@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.dialects.postgresql import Range as PostgresRange
@@ -13,7 +13,7 @@ from schedule_manager.workstation.availability.schemas import (
 class WorkstationAvailabilitySchemaTranslator:
     @staticmethod
     def to_period(weekly_range: WeeklyTimeRange) -> PostgresRange[datetime]:
-        start, end = weekly_range.to_utc_interval()
+        start, end = weekly_range.to_anchored_interval()
         return PostgresRange(start, end, bounds="[)")
 
     @staticmethod
@@ -37,8 +37,6 @@ class WorkstationAvailabilitySchemaTranslator:
                 "Persisted weekly availability must be finite."
             )
 
-        start = start.astimezone(UTC)
-        end = end.astimezone(UTC)
         if start.date() != end.date():
             raise ValueError(
                 "Persisted weekly availability must stay within one day."
@@ -47,6 +45,6 @@ class WorkstationAvailabilitySchemaTranslator:
             id=availability.id,
             workstation_id=availability.workstation_id,
             weekday=tuple(Weekday)[start.weekday()],
-            start_time=start.timetz().replace(tzinfo=None),
-            end_time=end.timetz().replace(tzinfo=None),
+            start_time=start.time(),
+            end_time=end.time(),
         )

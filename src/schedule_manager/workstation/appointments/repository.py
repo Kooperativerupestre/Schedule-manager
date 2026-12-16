@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.unit.holidays.model import Holiday
 from schedule_manager.unit.repository import UnitRepository
+from schedule_manager.unit.service import UnitService
 from schedule_manager.workstation.appointments.model import (
     Appointment,
     AppointmentStatus,
@@ -98,10 +99,8 @@ class AppointmentRepository:
         )
         if workstation is None:
             return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
-        if (
-            await UnitRepository.get_for_update(session, workstation.unit_id)
-            is None
-        ):
+        unit = await UnitRepository.get_for_update(session, workstation.unit_id)
+        if unit is None:
             return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
         workstation = await WorkstationRepository.get_for_update(
             session,
@@ -129,6 +128,12 @@ class AppointmentRepository:
 
         begin_at = begin_at.astimezone(UTC)
         end_at = end_at.astimezone(UTC)
+        local_begin_at = UnitService.convert_utc_to_unit_timezone(begin_at, unit)
+        local_end_at = UnitService.convert_utc_to_unit_timezone(end_at, unit)
+        unit_timezone = local_begin_at.tzinfo
+        if unit_timezone is None:
+            raise ValueError("Unit timezone conversion must return aware datetimes.")
+
         if any(
             exception.status == WorkstationExceptionStatus.CLOSED
             and exception.period.lower is not None
@@ -177,7 +182,7 @@ class AppointmentRepository:
             ):
                 return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
 
-        if begin_at.date() != end_at.date():
+        if local_begin_at.date() != local_end_at.date():
             return AppointmentSchedulingConflict.NO_AVAILABLE_HOURS
 
         for entry in entries:
@@ -186,26 +191,28 @@ class AppointmentRepository:
             if available_begin is None or available_end is None:
                 raise ValueError("Weekly availability periods must be finite.")
 
-            available_begin = available_begin.astimezone(UTC)
-            available_end = available_end.astimezone(UTC)
-            if available_begin.weekday() != begin_at.weekday():
+            if available_begin.weekday() != local_begin_at.weekday():
                 continue
 
             actual_available_begin = datetime.combine(
-                begin_at.date(),
-                available_begin.timetz().replace(tzinfo=None),
-                UTC,
-            )
+                local_begin_at.date(),
+                available_begin.time(),
+                tzinfo=unit_timezone,
+            ).astimezone(UTC)
             actual_available_end = datetime.combine(
-                begin_at.date(),
-                available_end.timetz().replace(tzinfo=None),
-                UTC,
-            )
+                local_begin_at.date(),
+                available_end.time(),
+                tzinfo=unit_timezone,
+            ).astimezone(UTC)
             matching_exceptions = sorted(
                 (
                     (exception_begin, exception_end)
                     for exception_begin, exception_end in open_exception_ranges
-                    if exception_begin.date() == begin_at.date()
+                    if UnitService.convert_utc_to_unit_timezone(
+                        exception_begin,
+                        unit,
+                    ).date()
+                    == local_begin_at.date()
                 ),
                 key=lambda interval: interval[0],
             )

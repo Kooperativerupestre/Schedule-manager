@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, time, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
 from schedule_manager.unit.holidays.schemas import HolidayInput
 from schedule_manager.unit.holidays.service import HolidayService
+from schedule_manager.unit.repository import UnitRepository
 from schedule_manager.workstation.appointments.errors import (
     AppointmentNotFoundError,
 )
@@ -139,6 +141,73 @@ async def test_cancelled_appointment_does_not_block_scheduling(
         begin_at,
         begin_at + timedelta(hours=1),
     )
+
+
+@pytest.mark.anyio
+async def test_weekly_hours_follow_unit_timezone_across_dst(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+) -> None:
+    unit = await UnitRepository.get(test_session, unit_context.unit_id)
+    assert unit is not None
+    unit.timezone = "Europe/Berlin"
+    await test_session.flush()
+
+    worker_id = await WorkerService.hire(
+        test_session,
+        workstation_id,
+        unit_context.invitee.id,
+        unit_context.creator.id,
+    )
+    assert worker_id is not None
+    await WorkstationAvailabilityService.create(
+        test_session,
+        workstation_id,
+        WeeklyTimeRange(
+            weekday=Weekday.THURSDAY,
+            start_time=time(9, 30),
+            end_time=time(17),
+        ),
+        unit_context.creator.id,
+    )
+
+    sao_paulo = ZoneInfo("America/Sao_Paulo")
+    out_of_hours = await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            worker_id,
+            unit_context.creator.id,
+            datetime(2026, 1, 15, 13, 30, tzinfo=sao_paulo),
+            datetime(2026, 1, 15, 14, tzinfo=sao_paulo),
+        ),
+    )
+    assert out_of_hours == AppointmentCreateResult.NO_AVAILABLE_HOURS
+
+    within_unit_hours = await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            worker_id,
+            unit_context.creator.id,
+            datetime(2026, 1, 15, 5, 30, tzinfo=sao_paulo),
+            datetime(2026, 1, 15, 6, tzinfo=sao_paulo),
+        ),
+    )
+    assert within_unit_hours == AppointmentCreateResult.CREATED
+
+    within_summer_hours = await AppointmentService.create(
+        test_session,
+        _appointment(
+            workstation_id,
+            worker_id,
+            unit_context.creator.id,
+            datetime(2026, 7, 16, 4, 30, tzinfo=sao_paulo),
+            datetime(2026, 7, 16, 5, tzinfo=sao_paulo),
+        ),
+    )
+    assert within_summer_hours == AppointmentCreateResult.CREATED
 
 
 @pytest.mark.anyio

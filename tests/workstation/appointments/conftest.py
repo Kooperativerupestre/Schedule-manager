@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from schedule_manager.core.weekly_recurrence import Weekday, WeeklyTimeRange
+from schedule_manager.unit.repository import UnitRepository
 from schedule_manager.workstation.availability.service import (
     WorkstationAvailabilityService,
 )
@@ -19,6 +20,11 @@ async def appointment_worker_id(
     unit_context: WorkstationContext,
     workstation_id: UUID,
 ) -> UUID:
+    unit = await UnitRepository.get(test_session, unit_context.unit_id)
+    assert unit is not None
+    unit.timezone = "UTC"
+    await test_session.flush()
+
     worker_id = await WorkerService.hire(
         test_session,
         workstation_id,

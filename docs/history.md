@@ -1,0 +1,3 @@
+# 1.0.0
+
+The Schedule Manager application had a time-conversion bug: recurring availability times were stored in UTC in the database. This was incorrect because a recurring time is a local wall-clock time that must remain independent of UTC. Another latent bug was that a time submitted by a user was converted to UTC and compared directly with the stored time, which is also incorrect because it compares ranges expressed in different time bases (local time vs. UTC). The solution was to convert the appointment time to UTC and then to the unit's local time before comparing it. This issue was primarily discovered and demonstrated by exercising daylight-saving-time cases in Germany.

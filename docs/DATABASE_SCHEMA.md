@@ -1,12 +1,14 @@
-# Database schema snapshot recorded at migration `0000011`
+# Database schema snapshot recorded at migration `0000012`
 
 This document records the PostgreSQL schema as it stood immediately after
-applying migrations `0000001` through `0000011`. It is a versioned snapshot,
+applying migrations `0000001` through `0000012`. It is a versioned snapshot,
 not a description of future revisions; a later schema change should add a new
 snapshot or explicitly update this one to the new revision.
 
 UUID primary keys default to `gen_random_uuid()` unless noted otherwise.
-Timestamp columns are `TIMESTAMPTZ`; range columns are `TSTZRANGE`.
+Timestamp columns are `TIMESTAMPTZ`; absolute-time ranges are `TSTZRANGE`.
+Weekly workstation availability uses `TSRANGE` to store timezone-neutral
+weekday and clock values.
 
 ## Database types and extensions
 
@@ -133,7 +135,7 @@ code; the application does not apply defaults.
 - `id UUID NOT NULL PRIMARY KEY`
 - `workstation_id UUID NOT NULL` — FK to `workstations.id`,
   `ON DELETE CASCADE`.
-- `period TSTZRANGE NOT NULL`
+- `period TSRANGE NOT NULL`
 - Check `valid_workstation_availability_period`: finite, non-empty,
   lower-inclusive, upper-exclusive.
 - Exclusion constraint `no_overlapping_workstation_availability` prevents

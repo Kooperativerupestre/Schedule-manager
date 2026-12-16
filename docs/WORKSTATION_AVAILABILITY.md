@@ -1,10 +1,10 @@
 # Workstation availability
 
-Each workstation can have multiple weekly availability intervals. Every interval belongs to one workstation and is persisted in the `workstation_availabilities` table with its own ID and a PostgreSQL `TSTZRANGE`.
+Each workstation can have multiple weekly availability intervals. Every interval belongs to one workstation and is persisted in the `workstation_availabilities` table with its own ID and a PostgreSQL `TSRANGE`, which stores local clock values without a timezone.
 
 ## Weekly recurrence representation
 
-The reusable `WeeklyTimeRange` model, `Weekday` enum, and anchor constants live in `schedule_manager.core.weekly_recurrence`, outside the workstation domain so other domains can use the same representation. API inputs contain a weekday and timezone-neutral start/end times; those times are interpreted as UTC when converted to persisted instants.
+The reusable `WeeklyTimeRange` model, `Weekday` enum, and anchor constants live in `schedule_manager.core.weekly_recurrence`, outside the workstation domain so other domains can use the same representation. API inputs contain a weekday and timezone-neutral start/end times. They are encoded in a `TSRANGE` using a fixed calendar anchor only to represent the weekday and clock values; when scheduling appointments, the recurrence is interpreted in the workstation unit's IANA timezone. Thus a weekly `09:30` opening remains `09:30` in that unit across daylight-saving changes.
 
 To represent recurrence with a range, all weekly intervals use the first ISO week of 2000 as a fixed anchor: Monday, January 3 through Sunday, January 9. Each interval is half-open (`[start, end)`), so adjacent intervals do not overlap. Intervals that cross midnight are currently rejected; supporting overnight recurring intervals requires deciding how to represent them and is intentionally deferred.
 

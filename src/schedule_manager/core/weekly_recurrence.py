@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from enum import Enum
 
 from pydantic import BaseModel, field_validator, model_validator
@@ -24,7 +24,7 @@ class Weekday(str, Enum):
 
 
 class WeeklyTimeRange(BaseModel):
-    """A timezone-neutral input interval persisted as UTC on one weekday."""
+    """A timezone-neutral interval encoded at a fixed calendar anchor."""
 
     weekday: Weekday
     start_time: time
@@ -46,11 +46,11 @@ class WeeklyTimeRange(BaseModel):
             )
         return self
 
-    def to_utc_interval(self) -> tuple[datetime, datetime]:
+    def to_anchored_interval(self) -> tuple[datetime, datetime]:
         weekday_offset = tuple(Weekday).index(self.weekday)
         recurrence_date = WEEKLY_RECURRENCE_FIRST_WEEK_START + timedelta(
             days=weekday_offset
         )
-        start = datetime.combine(recurrence_date, self.start_time).replace(tzinfo=UTC)
-        end = datetime.combine(recurrence_date, self.end_time).replace(tzinfo=UTC)
+        start = datetime.combine(recurrence_date, self.start_time)
+        end = datetime.combine(recurrence_date, self.end_time)
         return start, end

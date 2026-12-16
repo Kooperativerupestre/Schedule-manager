@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import datetime, time
 from uuid import UUID
 
 import pytest
@@ -15,6 +15,9 @@ from schedule_manager.workstation.availability.errors import (
 )
 from schedule_manager.workstation.availability.model import (
     WorkstationAvailability,
+)
+from schedule_manager.workstation.availability.repository import (
+    WorkstationAvailabilityRepository,
 )
 from schedule_manager.workstation.availability.service import (
     WorkstationAvailabilityService,
@@ -91,6 +94,34 @@ async def test_adjacent_weekly_intervals_are_allowed(
     assert adjacent.weekday == Weekday.MONDAY
     assert adjacent.start_time == time(12)
     assert adjacent.end_time == time(13)
+
+
+@pytest.mark.anyio
+async def test_weekly_availability_is_persisted_without_timezone(
+    test_session: AsyncSession,
+    unit_context: WorkstationContext,
+    workstation_id: UUID,
+) -> None:
+    created = await WorkstationAvailabilityService.create(
+        test_session,
+        workstation_id,
+        _weekly_range(9, 17),
+        unit_context.creator.id,
+    )
+    persisted = await WorkstationAvailabilityRepository.get(
+        test_session,
+        workstation_id,
+        created.id,
+    )
+    assert persisted is not None
+    start = persisted.period.lower
+    end = persisted.period.upper
+    assert start is not None
+    assert end is not None
+    assert start == datetime(2000, 1, 3, 9)
+    assert end == datetime(2000, 1, 3, 17)
+    assert start.tzinfo is None
+    assert end.tzinfo is None
 
 
 @pytest.mark.anyio

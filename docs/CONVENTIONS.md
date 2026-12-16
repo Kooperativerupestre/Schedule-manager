@@ -70,7 +70,8 @@ Unit owners manage unit memberships but cannot grant or revoke ownership. Member
 
 ## Datetimes and appointments
 
-- Datetimes exchanged or constructed by application code must be timezone-aware and represented in UTC. Reject naive datetimes and normalize aware values to UTC; persist instants with PostgreSQL `TIMESTAMPTZ` (or `TSTZRANGE` for appointment periods).
+- Absolute datetimes exchanged or constructed by application code must be timezone-aware and represented in UTC. Reject naive datetimes and normalize aware values to UTC; persist instants with PostgreSQL `TIMESTAMPTZ` (or `TSTZRANGE` for appointment periods).
+- Weekly workstation availability is a timezone-neutral weekday and clock-time rule stored as `TSRANGE` and interpreted in the workstation unit's IANA timezone. Date-specific appointments, holidays, and exceptions remain absolute UTC instants.
 - Appointment overlap, range retrieval, cancellation, and concurrency guarantees are documented in [APPOINTMENTS](APPOINTMENTS.md).
 - Shared weekly recurrence models and their fixed anchor constants live in `schedule_manager.core.weekly_recurrence`; workstation availability and date-specific exception rules are documented in [WORKSTATION_AVAILABILITY](WORKSTATION_AVAILABILITY.md).
 
